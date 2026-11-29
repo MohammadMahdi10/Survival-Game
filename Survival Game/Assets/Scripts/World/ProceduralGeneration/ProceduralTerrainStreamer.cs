@@ -28,36 +28,101 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private Transform chunkRoot;
     private bool ready;
 
+    private readonly Dictionary<Vector2Int, GameObject> scenery = new Dictionary<Vector2Int, GameObject>();
+    private readonly HashSet<Vector2Int> decorated = new HashSet<Vector2Int>();
+    private Vector2Int caveKey;
+    private CharacterController controller;
+    private Rigidbody playerBody;
+    private float oldFogStart;
+    private float oldFogEnd;
+    private bool configured;
+
     private void Start()
     {
         generator = GetComponent<ProceduralBiomeGenerator>();
         ProceduralCrashSpawn crash = generator.CrashSpawn;
-        if (crash == null || !crash.HasPlacementReferences || generator.SnowCave == null)
+        if (treeSpawner == null)
         {
+            treeSpawner = generator.EnvironmentSpawner;
+        }
+
+        if (crash == null || !crash.HasPlacementReferences || generator.SnowCave == null
+            || treeSpawner == null || generator.Water == null || generator.Distant == null)
+        {
+            Debug.LogError("World startup: assign the player, ship, environment, crash, cave, swamp water and distant generator references.", this);
             return;
         }
 
-        if (!generator.SnowCave.TryPlanEntrancePosition(out Vector3 cave)
-            || !crash.TryPlanCrashSite(cave, out Pose ship, out Vector3 start))
+        if (!generator.SnowCave.MaterialsReady || !generator.Water.ReadyForStreaming
+            || !generator.Distant.HasMaterial)
         {
+            Debug.LogError("World startup: check the cave materials, water material and spacing, and distant terrain material.", this);
             return;
         }
 
-        centre = generator.WorldCentre;
+        if (generator.snowLayer == null || generator.plainsLayer == null
+            || generator.desertLayer == null || generator.swampLayer == null
+            || generator.rockLayer == null || generator.mudLayer == null)
+        {
+            Debug.LogError("World startup: assign the six biome terrain layers.", this);
+            return;
+        }
+
+        crash.UseWorld(generator);
+        generator.SnowCave.UseWorld(generator);
+        int configuredSeed = generator.seed;
+        System.Random selection = new System.Random(System.Guid.NewGuid().GetHashCode());
+        int attempts = generator.RandomSeedOnPlay ? 8 : 1;
+        bool found = false;
+        Vector3 cave = default;
+        Pose ship = default;
+        Vector3 start = default;
+        for (int i = 0; i < attempts; i++)
+        {
+            int chosen = generator.RandomSeedOnPlay ? selection.Next(1, 65536) : configuredSeed;
+            if (!generator.PreparePlaySeed(chosen))
+            {
+                Debug.LogError("World startup: check the four source terrains and their Terrain Data.", this);
+                return;
+            }
+
+            centre = generator.WorldCentre;
+            if (generator.SnowCave.PlanForPlay(playableRadius, out cave)
+                && crash.TryPlanCrashSite(cave, out ship, out start)
+                && InPlayableCircle(ship.position, crash.ShipFootprint)
+                && InPlayableCircle(start, 3f))
+            {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+        {
+            Debug.LogError($"World startup: no suitable cave and landing site after {attempts} seed attempt(s). Last seed {generator.seed}. Check the cave and crash placement settings.", this);
+            return;
+        }
+
         player = crash.Player;
+        controller = player.GetComponent<CharacterController>();
+        playerBody = player.GetComponent<Rigidbody>();
         Vector2Int shipKey = Key(ship.position);
         Vector2Int playerKey = Key(start);
-        if (!InsideCircle(shipKey) || !InsideCircle(playerKey))
-        {
-            return;
-        }
+        caveKey = Key(cave);
 
+        oldFogStart = RenderSettings.fogStartDistance;
+        oldFogEnd = RenderSettings.fogEndDistance;
+        configured = true;
+        generator.SnowCave.HideOldEntrance();
+        generator.Water.BeginStreaming(generator);
+        generator.Distant.PrepareStreaming(generator, treeSpawner);
+        treeSpawner.ConfigurePlay(generator, ship.position, start, playableRadius);
         chunkRoot = new GameObject("Streamed Terrain").transform;
         chunkRoot.SetParent(transform, true);
 
         if (treeSpawner != null)
         {
-            treeSpawner.HideGeneratedTrees();
+            treeSpawner.BeginEnvironmentStreaming();
         }
 
         Terrain shipTile = Load(shipKey);
@@ -89,6 +154,44 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         crash.ApplyPlacement(ship, start);
         Physics.SyncTransforms();
         ready = true;
+        Debug.Log(
+            $"World ready | Seed {generator.seed} | Kingdom {centre} | Ship {ship.position} | Snow cave {cave}",
+            this
+        );
+    }
+
+    private bool InPlayableCircle(Vector3 position, float margin)
+    {
+        Vector2 offset = new Vector2(position.x, position.z) - centre;
+        return offset.magnitude + margin <= playableRadius;
+    }
+
+    private void KeepPlayerInside()
+    {
+        Vector3 position = player.position;
+        Vector2 offset = new Vector2(position.x, position.z) - centre;
+        if (offset.sqrMagnitude <= playableRadius * playableRadius)
+        {
+            return;
+        }
+
+        Vector2 limit = centre + offset.normalized * Mathf.Max(0f, playableRadius - 0.25f);
+        position.x = limit.x;
+        position.z = limit.y;
+        bool resume = controller != null && controller.enabled;
+        if (resume)
+        {
+            controller.enabled = false;
+        }
+        player.position = position;
+        if (playerBody != null)
+        {
+            playerBody.position = position;
+        }
+        if (resume)
+        {
+            controller.enabled = true;
+        }
     }
 
     private Vector2Int Key(Vector3 point)
@@ -101,7 +204,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
 
     private bool InsideCircle(Vector2Int key)
     {
-        // A patch intersects the playable circle if its nearest point is inside.
+
         float x = Mathf.Clamp(0f, key.x * ChunkSize, (key.x + 1) * ChunkSize);
         float z = Mathf.Clamp(0f, key.y * ChunkSize, (key.y + 1) * ChunkSize);
         return x * x + z * z <= playableRadius * playableRadius;
@@ -155,10 +258,15 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         tile.allowAutoConnect = false;
         tile.materialTemplate = source.materialTemplate;
         generator.FillTerrainTile(tile);
+        generator.Water.PopulateTile(tile, centre, playableRadius);
+        if (key == caveKey)
+        {
+            generator.SnowCave.ShowStreamedEntrance(tile);
+        }
 
         if (treeSpawner != null)
         {
-            treeSpawner.SpawnTreesForTile(tile, key, centre);
+            treeSpawner.SpawnEnvironmentForTile(tile, key, centre);
         }
 
         chunks.Add(key, tile);
@@ -196,7 +304,9 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             return;
         }
 
+        KeepPlayerInside();
         Vector2Int focus = Key(player.position);
+        Load(focus);
         expired.Clear();
         foreach (Vector2Int key in chunks.Keys)
         {
@@ -211,6 +321,10 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         {
             Terrain tile = chunks[key];
             chunks.Remove(key);
+            if (key == caveKey)
+            {
+                generator.SnowCave.HideStreamedEntrance();
+            }
             Release(tile);
             RefreshNeighbours(key);
         }
@@ -243,7 +357,77 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             Load(next);
         }
 
+        bool builtTerrain = bestDistance < float.PositiveInfinity;
+        UpdateScenery(focus, !builtTerrain);
         UpdateStreamingFog(focus);
+    }
+
+    private void UpdateScenery(Vector2Int focus, bool allowBuild)
+    {
+        expired.Clear();
+        foreach (Vector2Int key in scenery.Keys)
+        {
+            if (Mathf.Abs(key.x - focus.x) > ViewRadius || Mathf.Abs(key.y - focus.y) > ViewRadius)
+            {
+                expired.Add(key);
+            }
+        }
+        foreach (Vector2Int key in expired)
+        {
+            GameObject patch = scenery[key];
+            patch.SetActive(false);
+            Destroy(patch);
+            scenery.Remove(key);
+            decorated.Remove(key);
+        }
+        if (!allowBuild)
+        {
+            return;
+        }
+
+        float best = float.PositiveInfinity;
+        Vector2Int nearest = default;
+        Vector2 eye = new Vector2(player.position.x, player.position.z);
+        for (int z = -ViewRadius; z <= ViewRadius; z++)
+        {
+            for (int x = -ViewRadius; x <= ViewRadius; x++)
+            {
+                Vector2Int key = focus + new Vector2Int(x, z);
+                if (InsideCircle(key) || decorated.Contains(key))
+                {
+                    continue;
+                }
+                Vector2 origin = centre + new Vector2(key.x, key.y) * ChunkSize;
+                float dx = eye.x - Mathf.Clamp(eye.x, origin.x, origin.x + ChunkSize);
+                float dz = eye.y - Mathf.Clamp(eye.y, origin.y, origin.y + ChunkSize);
+                float distance = dx * dx + dz * dz;
+                if (scenery.ContainsKey(key) && distance > generator.Distant.DetailDistance * generator.Distant.DetailDistance)
+                {
+                    continue;
+                }
+                if (distance < best)
+                {
+                    best = distance;
+                    nearest = key;
+                }
+            }
+        }
+        if (float.IsPositiveInfinity(best))
+        {
+            return;
+        }
+        if (!scenery.TryGetValue(nearest, out GameObject existing))
+        {
+            Vector2 origin = centre + new Vector2(nearest.x, nearest.y) * ChunkSize;
+            existing = generator.Distant.LoadScenery(chunkRoot, origin, ChunkSize);
+            existing.name = $"Scenery_{nearest.x}_{nearest.y}";
+            scenery.Add(nearest, existing);
+        }
+        else
+        {
+            generator.Distant.PopulateScenery(existing.transform);
+            decorated.Add(nearest);
+        }
     }
 
     private void UpdateStreamingFog(Vector2Int focus)
@@ -262,7 +446,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             for (int x = -ViewRadius - 1; x <= ViewRadius + 1; x++)
             {
                 Vector2Int key = focus + new Vector2Int(x, z);
-                if (chunks.ContainsKey(key))
+                if (chunks.ContainsKey(key) || scenery.ContainsKey(key))
                 {
                     continue;
                 }
@@ -306,6 +490,11 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         if (tile != null)
         {
             tile.gameObject.SetActive(false);
+            Transform water = tile.transform.Find("SwampWater");
+            if (water != null)
+            {
+                Destroy(water.GetComponent<MeshFilter>().sharedMesh);
+            }
             Destroy(tile.terrainData);
             Destroy(tile.gameObject);
         }
@@ -313,6 +502,16 @@ public class ProceduralTerrainStreamer : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (configured)
+        {
+            RenderSettings.fogStartDistance = oldFogStart;
+            RenderSettings.fogEndDistance = oldFogEnd;
+        }
+        if (configured && treeSpawner != null)
+        {
+            treeSpawner.EndEnvironmentStreaming();
+        }
+
         foreach (Terrain original in originalTiles)
         {
             if (original != null)

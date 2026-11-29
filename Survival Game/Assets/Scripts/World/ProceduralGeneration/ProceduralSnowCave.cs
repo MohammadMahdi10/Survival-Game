@@ -41,6 +41,65 @@ public class ProceduralSnowCave : MonoBehaviour
     private readonly List<Mesh> generatedMeshes = new List<Mesh>();
     private Mesh sharedRockMesh;
 
+    private Vector3 plannedPosition;
+    private Vector3 plannedDownhill;
+    private System.Random plannedRandom;
+    private Transform streamedEntrance;
+
+    public bool MaterialsReady => rockMaterial != null && darkRockMaterial != null
+        && caveOpeningMaterial != null && snowMaterial != null;
+
+    public bool PlanForPlay(float radius, out Vector3 location)
+    {
+        bool found = TryPlanEntrance(
+            out plannedPosition, out plannedDownhill, out _, out plannedRandom, radius
+        );
+        location = plannedPosition;
+        return found;
+    }
+
+    public void HideOldEntrance()
+    {
+        ClearGeneratedEntrance();
+    }
+
+    public bool InApproach(Vector2 point)
+    {
+        Vector2 offset = point - new Vector2(plannedPosition.x, plannedPosition.z);
+        Vector2 forward = new Vector2(plannedDownhill.x, plannedDownhill.z);
+        float along = Vector2.Dot(offset, forward);
+        float side = Mathf.Abs(offset.x * forward.y - offset.y * forward.x);
+        return offset.sqrMagnitude <= entranceClearRadius * entranceClearRadius
+            || (along >= 0f && along <= approachClearLength && side <= approachClearWidth);
+    }
+
+    public void ShowStreamedEntrance(Terrain tile)
+    {
+        if (streamedEntrance == null)
+        {
+            Vector3 position = plannedPosition;
+            position.y = tile.SampleHeight(position) + tile.transform.position.y;
+            streamedEntrance = new GameObject(GeneratedName).transform;
+            streamedEntrance.SetParent(transform, true);
+            streamedEntrance.SetPositionAndRotation(position, Quaternion.LookRotation(plannedDownhill));
+            BuildEntrance(streamedEntrance, plannedRandom, new Terrain[] { tile });
+        }
+        streamedEntrance.gameObject.SetActive(true);
+    }
+
+    public void HideStreamedEntrance()
+    {
+        if (streamedEntrance != null)
+        {
+            streamedEntrance.gameObject.SetActive(false);
+        }
+    }
+
+    public void UseWorld(ProceduralBiomeGenerator source)
+    {
+        biomeGenerator = source;
+    }
+
     [ContextMenu("Generate Snow Cave Entrance")]
     public void GenerateSnowCaveEntrance()
     {
@@ -64,7 +123,6 @@ public class ProceduralSnowCave : MonoBehaviour
             return;
         }
 
-        // Anchor the built entrance and its rocks to the finished terrain surface.
         position.y = SampleHeight(terrains, position.x, position.z);
         ClearGeneratedEntrance();
         GameObject root = new GameObject(GeneratedName);
@@ -76,7 +134,6 @@ public class ProceduralSnowCave : MonoBehaviour
         ClearSnowTreesAroundEntrance(position, downhill);
     }
 
-    // A crash preview only needs the position. It can run before any meshes exist.
     public bool TryPlanEntrancePosition(out Vector3 position)
     {
         return TryPlanEntrance(out position, out _, out _, out _);
@@ -84,7 +141,7 @@ public class ProceduralSnowCave : MonoBehaviour
 
     private bool TryPlanEntrance(
         out Vector3 bestPosition, out Vector3 bestDownhill,
-        out Terrain[] terrains, out System.Random random
+        out Terrain[] terrains, out System.Random random, float radius = float.PositiveInfinity
     )
     {
         bestPosition = Vector3.zero;
@@ -124,9 +181,6 @@ public class ProceduralSnowCave : MonoBehaviour
 
         Vector2 centre = new Vector2((minX + maxX) * 0.5f, (minZ + maxZ) * 0.5f);
 
-
-
-
         bool found = false;
         float bestScore = float.NegativeInfinity;
 
@@ -134,6 +188,11 @@ public class ProceduralSnowCave : MonoBehaviour
         {
             float x = Mathf.Lerp(minX + minimumBoundaryClearance, maxX - minimumBoundaryClearance, (float)random.NextDouble());
             float z = Mathf.Lerp(minZ + minimumBoundaryClearance, maxZ - minimumBoundaryClearance, (float)random.NextDouble());
+
+            if (Vector2.Distance(new Vector2(x, z), centre) > radius - minimumBoundaryClearance)
+            {
+                continue;
+            }
 
             if (Vector2.Distance(new Vector2(x, z), centre) < minimumKingdomDistance)
             {
@@ -360,7 +419,6 @@ public class ProceduralSnowCave : MonoBehaviour
         opening.AddComponent<MeshRenderer>().sharedMaterial = caveOpeningMaterial;
     }
 
-
     private Mesh GetRockMesh()
     {
         if (sharedRockMesh != null)
@@ -425,10 +483,13 @@ public class ProceduralSnowCave : MonoBehaviour
         return rock;
     }
 
-
-    private static float GetLocalGroundHeight(Transform root, Terrain[] terrains, float localX, float localZ)
+    private float GetLocalGroundHeight(Transform root, Terrain[] terrains, float localX, float localZ)
     {
         Vector3 world = root.TransformPoint(new Vector3(localX, 0f, localZ));
+        if (GetTerrainAtPosition(terrains, world.x, world.z) == null)
+        {
+            return biomeGenerator.SampleWorldHeight(world.x, world.z) - root.position.y;
+        }
         return SampleHeight(terrains, world.x, world.z) - root.position.y;
     }
 
@@ -469,8 +530,6 @@ public class ProceduralSnowCave : MonoBehaviour
 
         return true;
     }
-
-
 
     private GameObject CreateBlock(Transform parent, string objectName, Vector3 position, Vector3 scale, Material material)
     {
@@ -523,6 +582,17 @@ public class ProceduralSnowCave : MonoBehaviour
         return terrain.SampleHeight(new Vector3(x, 0f, z)) + terrain.transform.position.y;
     }
 
+    private void OnDestroy()
+    {
+        foreach (Mesh mesh in generatedMeshes)
+        {
+            if (mesh != null)
+            {
+                Destroy(mesh);
+            }
+        }
+    }
+
     private void ClearGeneratedEntrance()
     {
         Transform previous = transform.Find(GeneratedName);
@@ -530,6 +600,7 @@ public class ProceduralSnowCave : MonoBehaviour
         {
             if (Application.isPlaying)
             {
+                previous.gameObject.SetActive(false);
                 Destroy(previous.gameObject);
             }
             else
@@ -609,7 +680,7 @@ public class ProceduralSnowCave : MonoBehaviour
 
     private float GetSlope(Terrain terrain, float x, float z)
     {
-        // Sample the seed at the terrain grid spacing without reading a baked heightmap.
+
         Vector3 step = terrain.terrainData.heightmapScale;
         float dx = (
             biomeGenerator.SampleWorldHeight(x + step.x, z) -
@@ -698,5 +769,4 @@ public class ProceduralSnowCave : MonoBehaviour
         }
     }
 }
-
 

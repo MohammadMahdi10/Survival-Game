@@ -79,260 +79,119 @@ public class DistantTerrainGenerator : MonoBehaviour
     private float worldMinZ;
     private float worldMaxZ;
 
-    [SerializeField] private Transform player;
     [SerializeField, Min(1f)] private float treeLoadDistance = 1000f;
 
-    private Transform streamingRoot;
+    private bool streamed;
+    private int GridResolution => streamed ? 32 : meshResolution;
+    private int ColourResolution => streamed ? 32 : textureResolution;
+    public float DetailDistance => Mathf.Max(1f, treeLoadDistance);
+    public bool HasMaterial => distantTerrainMaterial != null;
 
-    private void Start()
+    public void PrepareStreaming(ProceduralBiomeGenerator source, ProceduralEnvironmentSpawner plants)
     {
-        StartTreeStreaming();
+        biomeGenerator = source;
+        environmentSpawner = plants;
+        streamed = true;
+        Vector2 centre = source.WorldCentre;
+        Vector3 extent = source.snowTerrain.terrainData.size;
+        worldMinX = centre.x - extent.x;
+        worldMaxX = centre.x + extent.x;
+        worldMinZ = centre.y - extent.z;
+        worldMaxZ = centre.y + extent.z;
+        Transform baked = transform.Find("GeneratedDistantTerrain");
+        if (baked != null)
+        {
+            baked.gameObject.SetActive(false);
+        }
     }
 
-    private void StartTreeStreaming()
+    public GameObject LoadScenery(Transform parent, Vector2 origin, float width)
     {
-        if (player == null || biomeGenerator == null || environmentSpawner == null)
-        {
-            Debug.LogWarning(
-                "Assign Player, Biome Generator and Environment Spawner for distant tree streaming.",
-                this
-            );
-            return;
-        }
-
-        Transform root = transform.Find("GeneratedDistantTerrain");
-
-        if (root == null)
-        {
-            Debug.LogWarning("Distant trees: generate the distant terrain before starting the scene.", this);
-            return;
-        }
-
-        if (root == streamingRoot)
-        {
-            return;
-        }
-
-        StopAllCoroutines();
-
-        Terrain[] terrains = {
-            biomeGenerator.snowTerrain,
-            biomeGenerator.plainsTerrain,
-            biomeGenerator.desertTerrain,
-            biomeGenerator.swampTerrain
-        };
-
-        worldMinX = float.PositiveInfinity;
-        worldMinZ = float.PositiveInfinity;
-        worldMaxX = float.NegativeInfinity;
-        worldMaxZ = float.NegativeInfinity;
-
-        foreach (Terrain terrain in terrains)
-        {
-            if (terrain == null || terrain.terrainData == null)
-            {
-                Debug.LogWarning("Distant trees: assign all four source terrains and their Terrain Data.", this);
-                return;
-            }
-
-            Vector3 origin = terrain.transform.position;
-            Vector3 size = terrain.terrainData.size;
-
-            worldMinX = Mathf.Min(worldMinX, origin.x);
-            worldMinZ = Mathf.Min(worldMinZ, origin.z);
-            worldMaxX = Mathf.Max(worldMaxX, origin.x + size.x);
-            worldMaxZ = Mathf.Max(worldMaxZ, origin.z + size.z);
-        }
-
-        int started = 0;
-        float nearest = float.PositiveInfinity;
-        long requiredVertices = ((long)meshResolution + 1) * (meshResolution + 1);
-
-        foreach (Transform tile in root)
-        {
-            MeshFilter filter = tile.GetComponent<MeshFilter>();
-            if (filter == null || filter.sharedMesh == null)
-            {
-                continue;
-            }
-
-            Mesh mesh = filter.sharedMesh;
-            Vector3 size = mesh.bounds.size;
-
-            if (!mesh.isReadable || mesh.vertexCount != requiredVertices
-                || size.x <= 0f || size.z <= 0f)
-            {
-                Debug.LogWarning(
-                    $"Distant trees: regenerate the mesh on {tile.name} with the current mesh resolution.",
-                    tile
-                );
-                continue;
-            }
-
-            float left = tile.position.x;
-            float bottom = tile.position.z;
-            float dx = player.position.x - Mathf.Clamp(player.position.x, left, left + size.x);
-            float dz = player.position.z - Mathf.Clamp(player.position.z, bottom, bottom + size.z);
-            nearest = Mathf.Min(nearest, Mathf.Sqrt(dx * dx + dz * dz));
-
-            started++;
-            StartCoroutine(StreamTreesOnTile(tile, mesh));
-        }
-
-        if (started == 0)
-        {
-            Debug.LogWarning(
-                "Distant trees: no usable outer meshes found. Run Generate Distant Terrain in Edit Mode.",
-                this
-            );
-            return;
-        }
-
-        streamingRoot = root;
-        Debug.Log(
-            $"Distant trees: {started} tiles started. " +
-            $"Nearest outer tile: {nearest:F0} units. Load distance: {treeLoadDistance:F0}.",
-            this
-        );
+        return CreateTerrainMesh(parent, origin.x, origin.y, width, width);
     }
 
-    private IEnumerator StreamTreesOnTile(Transform tile, Mesh mesh)
+    public void PopulateScenery(Transform tile)
     {
-        float size = Mathf.Max(1f, environmentSpawner.GetDistantChunkSize());
+        Mesh mesh = tile.GetComponent<MeshFilter>().sharedMesh;
+        Vector3[] vertices = mesh.vertices;
+        Vector3[] normals = mesh.normals;
         float startX = tile.position.x;
         float startZ = tile.position.z;
         float width = mesh.bounds.size.x;
         float length = mesh.bounds.size.z;
-
-        int firstX = Mathf.FloorToInt(startX / size);
-        int lastX = Mathf.CeilToInt((startX + width) / size);
-        int firstZ = Mathf.FloorToInt(startZ / size);
-        int lastZ = Mathf.CeilToInt((startZ + length) / size);
-
-        Dictionary<Vector2Int, GameObject> loaded = new Dictionary<Vector2Int, GameObject>();
-
-        List<Vector2Int> expired = new List<Vector2Int>();
-        WaitForSeconds pause = new WaitForSeconds(0.25f);
-
-        Vector3[] vertices = null;
-        Vector3[] normals = null;
-
-        while (tile != null && player != null)
+        float size = Mathf.Max(1f, environmentSpawner.GetDistantChunkSize());
+        float middleX = startX + width * 0.5f;
+        float middleZ = startZ + length * 0.5f;
+        Vector3 sourceSize = biomeGenerator.snowTerrain.terrainData.size;
+        float referenceWidth = middleX < worldMinX || middleX >= worldMaxX ? 2500f : sourceSize.x;
+        float referenceLength = middleZ < worldMinZ || middleZ >= worldMaxZ ? 2500f : sourceSize.z;
+        float referenceArea = referenceWidth * referenceLength;
+        int endX = Mathf.CeilToInt((startX + width) / size);
+        int endZ = Mathf.CeilToInt((startZ + length) / size);
+        for (int x = Mathf.FloorToInt(startX / size); x < endX; x++)
         {
-            Vector3 position = player.position;
-            float loadRange = Mathf.Max(1f, treeLoadDistance);
-            float unloadRange = loadRange + size;
-
-            expired.Clear();
-
-            foreach (Vector2Int key in loaded.Keys)
+            for (int z = Mathf.FloorToInt(startZ / size); z < endZ; z++)
             {
-                float distance = DistanceToTreeChunk(
-                    position, key, size, startX, startZ, width, length
+                Vector2Int nearest = new Vector2Int(x, z);
+                GameObject group = new GameObject($"DistantTrees_{nearest.x}_{nearest.y}");
+                group.transform.SetParent(tile, false);
+
+                SpawnDistantForestChunks(
+                    group.transform, vertices, normals, startX, startZ,
+                    width, length, distantPlainsTrees, false, nearest
                 );
 
-                if (distance > unloadRange)
-                {
-                    expired.Add(key);
-                }
+                SpawnDistantForestChunks(
+                    group.transform, vertices, normals, startX, startZ,
+                    width, length, distantSnowTrees, true, nearest
+                );
+
+                SpawnDistantSwampChunks(
+                    group.transform, vertices, normals, startX, startZ,
+                    width, length, false, nearest
+                );
+
+                GameObject details = new GameObject("Details");
+                details.transform.SetParent(group.transform, false);
+                Rect area = Rect.MinMaxRect(
+                    Mathf.Max(startX, nearest.x * size),
+                    Mathf.Max(startZ, nearest.y * size),
+                    Mathf.Min(startX + width, (nearest.x + 1) * size),
+                    Mathf.Min(startZ + length, (nearest.y + 1) * size)
+                );
+                float fraction = area.width * area.height / referenceArea;
+                int seed = unchecked(biomeGenerator.seed + nearest.x * 73856093 + nearest.y * 19349663);
+                System.Random cactusRandom = new System.Random(unchecked(seed + 12037));
+                System.Random bushRandom = new System.Random(unchecked(seed + 18731));
+                System.Random rockRandom = new System.Random(unchecked(seed + 28319));
+
+                SpawnDistantSwampChunks(
+                    details.transform, vertices, normals, startX, startZ,
+                    width, length, true, nearest
+                );
+                SpawnDistantCactusClusters(
+                    details.transform, vertices, normals, startX, startZ, width, length,
+                    nearest, ChunkBudget(distantCactusCount, fraction, cactusRandom)
+                );
+                SpawnDistantObjects(
+                    details.transform, vertices, normals, startX, startZ, width, length,
+                    distantBushes, ChunkBudget(distantBushCount, fraction, bushRandom),
+                    4, bushRandom, area
+                );
+                SpawnDistantObjects(
+                    details.transform, vertices, normals, startX, startZ, width, length,
+                    distantRocks, ChunkBudget(distantRockCount, fraction, rockRandom),
+                    5, rockRandom, area
+                );
+
             }
-
-            foreach (Vector2Int key in expired)
-            {
-                Destroy(loaded[key]);
-                loaded.Remove(key);
-            }
-
-            int minX = Mathf.Max(firstX, Mathf.FloorToInt((position.x - loadRange) / size));
-            int maxX = Mathf.Min(lastX - 1, Mathf.FloorToInt((position.x + loadRange) / size));
-            int minZ = Mathf.Max(firstZ, Mathf.FloorToInt((position.z - loadRange) / size));
-            int maxZ = Mathf.Min(lastZ - 1, Mathf.FloorToInt((position.z + loadRange) / size));
-
-            Vector2Int nearest = default;
-            float bestDistance = float.PositiveInfinity;
-
-            for (int z = minZ; z <= maxZ; z++)
-            {
-                for (int x = minX; x <= maxX; x++)
-                {
-                    Vector2Int key = new Vector2Int(x, z);
-
-                    if (loaded.ContainsKey(key))
-                    {
-                        continue;
-                    }
-
-                    float distance = DistanceToTreeChunk(
-                        position, key, size, startX, startZ, width, length
-                    );
-
-                    if (distance <= loadRange && distance < bestDistance)
-                    {
-                        nearest = key;
-                        bestDistance = distance;
-                    }
-                }
-            }
-
-            if (float.IsPositiveInfinity(bestDistance))
-            {
-                yield return pause;
-                continue;
-            }
-
-            if (vertices == null)
-            {
-                vertices = mesh.vertices;
-                normals = mesh.normals;
-                if (normals.Length != vertices.Length)
-                {
-                    Debug.LogWarning("Distant trees: regenerate this tile to restore its mesh normals.", tile);
-                    yield break;
-                }
-            }
-
-            GameObject group = new GameObject($"DistantTrees_{nearest.x}_{nearest.y}");
-            group.transform.SetParent(tile, false);
-
-            SpawnDistantForestChunks(
-                group.transform, vertices, normals, startX, startZ,
-                width, length, distantPlainsTrees, false, nearest
-            );
-
-            SpawnDistantForestChunks(
-                group.transform, vertices, normals, startX, startZ,
-                width, length, distantSnowTrees, true, nearest
-            );
-
-            SpawnDistantSwampChunks(
-                group.transform, vertices, normals, startX, startZ,
-                width, length, false, nearest
-            );
-
-            loaded.Add(nearest, group);
-            yield return null;
         }
-    }
-
-    private float DistanceToTreeChunk(
-        Vector3 position, Vector2Int key, float size,
-        float startX, float startZ, float width, float length)
-    {
-        float left = Mathf.Max(startX, key.x * size);
-        float right = Mathf.Min(startX + width, (key.x + 1) * size);
-        float bottom = Mathf.Max(startZ, key.y * size);
-        float top = Mathf.Min(startZ + length, (key.y + 1) * size);
-
-        float dx = position.x - Mathf.Clamp(position.x, left, right);
-        float dz = position.z - Mathf.Clamp(position.z, bottom, top);
-
-        return Mathf.Sqrt(dx * dx + dz * dz);
     }
 
     [ContextMenu("Generate Distant Terrain")]
     public void GenerateDistantTerrain()
     {
-        if (biomeGenerator == null || distantTerrainMaterial == null || meshResolution < 2)
+        if (streamed || biomeGenerator == null || distantTerrainMaterial == null || meshResolution < 2)
         {
             return;
         }
@@ -400,10 +259,6 @@ public class DistantTerrainGenerator : MonoBehaviour
             }
         }
 
-        if (Application.isPlaying)
-        {
-            StartTreeStreaming();
-        }
     }
 
     private float SampleDistantHeight(float x, float z)
@@ -414,6 +269,10 @@ public class DistantTerrainGenerator : MonoBehaviour
         float outsideZ = Mathf.Max(worldMinZ - z, z - worldMaxZ, 0f);
         float outsideDistance = Mathf.Max(outsideX, outsideZ);
 
+        if (streamed && outsideDistance <= 0f)
+        {
+            return originalHeight;
+        }
         float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, variationBlendDistance, outsideDistance));
 
         float offsetX = biomeGenerator.seed * 0.137f;
@@ -449,37 +308,43 @@ public class DistantTerrainGenerator : MonoBehaviour
         return height;
     }
 
+    private static readonly Color[] FallbackColours = {
+        new Color(0.88f, 0.9f, 0.94f), new Color(0.44f, 0.54f, 0.31f),
+        new Color(0.79f, 0.66f, 0.43f), new Color(0.28f, 0.36f, 0.22f),
+        new Color(0.43f, 0.44f, 0.45f), new Color(0.32f, 0.27f, 0.19f)
+    };
+
     private Texture2D GenerateBiomeTexture(float startX, float startZ, float width, float length, Mesh mesh)
     {
-        Texture2D texture = new Texture2D(textureResolution, textureResolution, TextureFormat.RGBA32, true);
+        Texture2D texture = new Texture2D(ColourResolution, ColourResolution, TextureFormat.RGBA32, true);
         texture.wrapMode = TextureWrapMode.Clamp;
 
         TerrainLayer[] layers = { biomeGenerator.snowLayer, biomeGenerator.plainsLayer, biomeGenerator.desertLayer, biomeGenerator.swampLayer, biomeGenerator.rockLayer, biomeGenerator.mudLayer };
 
-        Color[] pixels = new Color[textureResolution * textureResolution];
+        Color[] pixels = new Color[ColourResolution * ColourResolution];
 
         Vector3[] vertices = mesh.vertices;
         Vector3[] normals = mesh.normals;
 
-        int vertexCount = meshResolution + 1;
+        int vertexCount = GridResolution + 1;
 
-        for (int z = 0; z < textureResolution; z++)
+        for (int z = 0; z < ColourResolution; z++)
         {
-            for (int x = 0; x < textureResolution; x++)
+            for (int x = 0; x < ColourResolution; x++)
             {
-                float u = x / (float)(textureResolution - 1);
-                float v = z / (float)(textureResolution - 1);
+                float u = x / (float)(ColourResolution - 1);
+                float v = z / (float)(ColourResolution - 1);
 
                 float worldX = startX + u * width;
                 float worldZ = startZ + v * length;
 
                 biomeGenerator.GetBiomeBlend(worldX, worldZ, out float snow, out float plains, out float desert, out float swamp);
 
-                float meshX = u * meshResolution;
-                float meshZ = v * meshResolution;
+                float meshX = u * GridResolution;
+                float meshZ = v * GridResolution;
 
-                int ix = Mathf.Min(Mathf.FloorToInt(meshX), meshResolution - 1);
-                int iz = Mathf.Min(Mathf.FloorToInt(meshZ), meshResolution - 1);
+                int ix = Mathf.Min(Mathf.FloorToInt(meshX), GridResolution - 1);
+                int iz = Mathf.Min(Mathf.FloorToInt(meshZ), GridResolution - 1);
 
                 float fx = meshX - ix;
                 float fz = meshZ - iz;
@@ -536,16 +401,25 @@ public class DistantTerrainGenerator : MonoBehaviour
 
                     Texture2D diffuse = i == 1 && distantPlainsTexture != null ? distantPlainsTexture : layers[i].diffuseTexture;
 
-                    float bakeTileSizeX = Mathf.Max(layers[i].tileSize.x, width / (textureResolution - 1f) * 4f);
-                    float bakeTileSizeZ = Mathf.Max(layers[i].tileSize.y, length / (textureResolution - 1f) * 4f);
+                    float bakeTileSizeX = Mathf.Max(layers[i].tileSize.x, width / (ColourResolution - 1f) * 4f);
+                    float bakeTileSizeZ = Mathf.Max(layers[i].tileSize.y, length / (ColourResolution - 1f) * 4f);
 
                     float textureU = Mathf.Repeat((worldX + layers[i].tileOffset.x) / bakeTileSizeX, 1f);
                     float textureV = Mathf.Repeat((worldZ + layers[i].tileOffset.y) / bakeTileSizeZ, 1f);
 
-                    colour += diffuse.GetPixelBilinear(textureU, textureV) * weights[i];
+                    Color sample = Color.gray;
+                    if (diffuse.isReadable)
+                    {
+                        sample = diffuse.GetPixelBilinear(textureU, textureV);
+                    }
+                    else
+                    {
+                        sample = FallbackColours[i];
+                    }
+                    colour += sample * weights[i];
                 }
 
-                pixels[z * textureResolution + x] = colour;
+                pixels[z * ColourResolution + x] = colour;
             }
         }
 
@@ -555,20 +429,20 @@ public class DistantTerrainGenerator : MonoBehaviour
         return texture;
     }
 
-    private void CreateTerrainMesh(Transform parent, float startX, float startZ, float width, float length)
+    private GameObject CreateTerrainMesh(Transform parent, float startX, float startZ, float width, float length)
     {
-        int vertexCount = meshResolution + 1;
+        int vertexCount = GridResolution + 1;
 
         Vector3[] vertices = new Vector3[vertexCount * vertexCount];
         Vector2[] uvs = new Vector2[vertices.Length];
-        int[] triangles = new int[meshResolution * meshResolution * 6];
+        int[] triangles = new int[GridResolution * GridResolution * 6];
 
         for (int z = 0; z < vertexCount; z++)
         {
             for (int x = 0; x < vertexCount; x++)
             {
-                float localX = x / (float)meshResolution * width;
-                float localZ = z / (float)meshResolution * length;
+                float localX = x / (float)GridResolution * width;
+                float localZ = z / (float)GridResolution * length;
 
                 float worldX = startX + localX;
                 float worldZ = startZ + localZ;
@@ -577,15 +451,15 @@ public class DistantTerrainGenerator : MonoBehaviour
                 int index = z * vertexCount + x;
 
                 vertices[index] = new Vector3(localX, height, localZ);
-                uvs[index] = new Vector2(x / (float)meshResolution, z / (float)meshResolution);
+                uvs[index] = new Vector2(x / (float)GridResolution, z / (float)GridResolution);
             }
         }
 
         int triangleIndex = 0;
 
-        for (int z = 0; z < meshResolution; z++)
+        for (int z = 0; z < GridResolution; z++)
         {
-            for (int x = 0; x < meshResolution; x++)
+            for (int x = 0; x < GridResolution; x++)
             {
                 int a = z * vertexCount + x;
                 int b = a + 1;
@@ -642,41 +516,40 @@ public class DistantTerrainGenerator : MonoBehaviour
         renderer.sharedMaterial = material;
 
         GenerateDistantSwampWater(terrainObject.transform, startX, startZ, width, length);
-        SpawnDistantVegetation(terrainObject.transform, mesh, startX, startZ, width, length);
+        if (streamed)
+        {
+            StreamedSceneryAssets assets = terrainObject.AddComponent<StreamedSceneryAssets>();
+            assets.Track(mesh, material, biomeTexture);
+        }
+        return terrainObject;
+
     }
 
-    private void SpawnDistantVegetation(Transform parent, Mesh mesh, float startX, float startZ, float width, float length)
+    private int ChunkBudget(int tileTotal, float areaFraction, System.Random random)
     {
-        GameObject container = new GameObject("DistantVegetation");
-        container.transform.SetParent(parent, false);
+        float expected = Mathf.Max(0, tileTotal) * areaFraction;
+        int count = Mathf.FloorToInt(expected);
+        if (random.NextDouble() < expected - count)
+        {
+            count++;
+        }
 
-        int tileX = Mathf.RoundToInt(startX / width);
-        int tileZ = Mathf.RoundToInt(startZ / length);
-
-        System.Random random = new System.Random(biomeGenerator.seed + tileX * 73856093 + tileZ * 19349663);
-
-        Vector3[] vertices = mesh.vertices;
-        Vector3[] normals = mesh.normals;
-
-        SpawnDistantSwampChunks(container.transform, vertices, normals, startX, startZ, width, length, true);
-        SpawnDistantCactusClusters(container.transform, vertices, normals, startX, startZ, width, length);
-        SpawnDistantObjects(container.transform, vertices, normals, startX, startZ, width, length, distantBushes, distantBushCount, 4, random);
-        SpawnDistantObjects(container.transform, vertices, normals, startX, startZ, width, length, distantRocks, distantRockCount, 5, random);
+        return count;
     }
 
-    private void SpawnDistantCactusClusters(Transform parent, Vector3[] vertices, Vector3[] normals, float startX, float startZ, float width, float length)
+    private void SpawnDistantCactusClusters(Transform parent, Vector3[] vertices, Vector3[] normals, float startX, float startZ, float width, float length, Vector2Int key, int budget)
     {
-        if (environmentSpawner == null || distantCacti == null || distantCacti.Length == 0 || distantCactusCount <= 0)
+        if (environmentSpawner == null || distantCacti == null || distantCacti.Length == 0 || budget <= 0)
         {
             return;
         }
 
         float size = Mathf.Max(1f, environmentSpawner.GetDistantChunkSize());
 
-        int minChunkX = Mathf.FloorToInt(startX / size);
-        int maxChunkX = Mathf.CeilToInt((startX + width) / size);
-        int minChunkZ = Mathf.FloorToInt(startZ / size);
-        int maxChunkZ = Mathf.CeilToInt((startZ + length) / size);
+        int minChunkX = key.x;
+        int maxChunkX = key.x + 1;
+        int minChunkZ = key.y;
+        int maxChunkZ = key.y + 1;
 
         List<Vector2> cactusPositions = new List<Vector2>();
         int totalSpawned = 0;
@@ -685,7 +558,7 @@ public class DistantTerrainGenerator : MonoBehaviour
         {
             for (int chunkZ = minChunkZ; chunkZ < maxChunkZ; chunkZ++)
             {
-                if (totalSpawned >= distantCactusCount)
+                if (totalSpawned >= budget)
                 {
                     return;
                 }
@@ -715,7 +588,7 @@ public class DistantTerrainGenerator : MonoBehaviour
                     clusters = 0;
                 }
 
-                for (int cluster = 0; cluster < clusters && totalSpawned < distantCactusCount; cluster++)
+                for (int cluster = 0; cluster < clusters && totalSpawned < budget; cluster++)
                 {
                     float groupX = Mathf.Lerp(minX, maxX, (float)random.NextDouble());
                     float groupZ = Mathf.Lerp(minZ, maxZ, (float)random.NextDouble());
@@ -730,7 +603,7 @@ public class DistantTerrainGenerator : MonoBehaviour
                     int groupSize = random.Next(1, 12);
                     float groupRadius = Mathf.Lerp(8f, 45f, (float)random.NextDouble());
 
-                    for (int i = 0; i < groupSize && totalSpawned < distantCactusCount; i++)
+                    for (int i = 0; i < groupSize && totalSpawned < budget; i++)
                     {
                         for (int attempt = 0; attempt < 20; attempt++)
                         {
@@ -983,7 +856,7 @@ public class DistantTerrainGenerator : MonoBehaviour
         }
     }
 
-    private void SpawnDistantObjects(Transform parent, Vector3[] vertices, Vector3[] normals, float startX, float startZ, float width, float length, GameObject[] prefabs, int targetCount, int objectType, System.Random random)
+    private void SpawnDistantObjects(Transform parent, Vector3[] vertices, Vector3[] normals, float startX, float startZ, float width, float length, GameObject[] prefabs, int targetCount, int objectType, System.Random random, Rect area)
     {
         if (prefabs == null || prefabs.Length == 0 || targetCount <= 0)
         {
@@ -993,7 +866,7 @@ public class DistantTerrainGenerator : MonoBehaviour
         int spawned = 0;
         int attempts = 0;
         int maxAttempts = targetCount * 30;
-        int vertexCount = meshResolution + 1;
+        int vertexCount = GridResolution + 1;
 
         float groupX = 0f;
         float groupZ = 0f;
@@ -1013,8 +886,8 @@ public class DistantTerrainGenerator : MonoBehaviour
             {
                 if (groupRemaining <= 0)
                 {
-                    groupX = startX + (float)random.NextDouble() * width;
-                    groupZ = startZ + (float)random.NextDouble() * length;
+                    groupX = area.xMin + (float)random.NextDouble() * area.width;
+                    groupZ = area.yMin + (float)random.NextDouble() * area.height;
 
                     groupRemaining = objectType == 3 ? random.Next(1, 12) : objectType == 4 ? random.Next(1, 13) : random.Next(1, 10);
                     groupRadius = objectType == 3 ? Mathf.Lerp(8f, 45f, (float)random.NextDouble()) : objectType == 4 ? Mathf.Lerp(8f, 40f, (float)random.NextDouble()) : Mathf.Lerp(10f, 55f, (float)random.NextDouble());
@@ -1028,15 +901,15 @@ public class DistantTerrainGenerator : MonoBehaviour
                 x = groupX + Mathf.Cos(angle) * distance;
                 z = groupZ + Mathf.Sin(angle) * distance;
 
-                if (x < startX || x >= startX + width || z < startZ || z >= startZ + length)
+                if (x < area.xMin || x >= area.xMax || z < area.yMin || z >= area.yMax)
                 {
                     continue;
                 }
             }
             else
             {
-                x = startX + (float)random.NextDouble() * width;
-                z = startZ + (float)random.NextDouble() * length;
+                x = area.xMin + (float)random.NextDouble() * area.width;
+                z = area.yMin + (float)random.NextDouble() * area.height;
             }
 
             biomeGenerator.GetBiomeBlend(x, z, out float snow, out float plains, out float desert, out float swamp);
@@ -1069,8 +942,8 @@ public class DistantTerrainGenerator : MonoBehaviour
                 continue;
             }
 
-            float gridX = Mathf.Clamp(x - startX, 0f, width - 0.001f) / width * meshResolution;
-            float gridZ = Mathf.Clamp(z - startZ, 0f, length - 0.001f) / length * meshResolution;
+            float gridX = Mathf.Clamp(x - startX, 0f, width - 0.001f) / width * GridResolution;
+            float gridZ = Mathf.Clamp(z - startZ, 0f, length - 0.001f) / length * GridResolution;
 
             int ix = Mathf.FloorToInt(gridX);
             int iz = Mathf.FloorToInt(gridZ);
@@ -1400,8 +1273,8 @@ public class DistantTerrainGenerator : MonoBehaviour
         y = 0f;
         slope = 0f;
 
-        float gx = Mathf.Clamp((x - startX) / width * meshResolution, 0f, meshResolution - 0.0001f);
-        float gz = Mathf.Clamp((z - startZ) / length * meshResolution, 0f, meshResolution - 0.0001f);
+        float gx = Mathf.Clamp((x - startX) / width * GridResolution, 0f, GridResolution - 0.0001f);
+        float gz = Mathf.Clamp((z - startZ) / length * GridResolution, 0f, GridResolution - 0.0001f);
 
         int ix = Mathf.FloorToInt(gx);
         int iz = Mathf.FloorToInt(gz);
@@ -1409,7 +1282,7 @@ public class DistantTerrainGenerator : MonoBehaviour
         float fx = gx - ix;
         float fz = gz - iz;
 
-        int row = meshResolution + 1;
+        int row = GridResolution + 1;
         int a = iz * row + ix;
         int b = a + 1;
         int c = a + row;

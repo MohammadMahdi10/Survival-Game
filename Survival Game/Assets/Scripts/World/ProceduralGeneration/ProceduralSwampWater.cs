@@ -15,6 +15,23 @@ public class ProceduralSwampWater : MonoBehaviour {
     [SerializeField] private float kingdomExclusionRadius = 350f;
     [SerializeField] private float playableRadius = 1950f;
 
+    public bool ReadyForStreaming => swampWaterMaterial != null && meshSpacing > 0f;
+
+    public void BeginStreaming(ProceduralBiomeGenerator source)
+    {
+        biomeGenerator = source;
+        Transform baked = transform.Find("GeneratedSwampWater");
+        if (baked != null)
+        {
+            baked.gameObject.SetActive(false);
+        }
+    }
+
+    public void PopulateTile(Terrain tile, Vector2 centre, float radius)
+    {
+        GenerateWaterTile(tile, tile.transform, centre, radius);
+    }
+
     [ContextMenu("Generate Swamp Water")]
     public void GenerateSwampWater() {
         if (biomeGenerator == null || swampWaterMaterial == null || meshSpacing <= 0f) {
@@ -62,7 +79,7 @@ public class ProceduralSwampWater : MonoBehaviour {
         container.transform.SetParent(transform, false);
 
         foreach (Terrain terrain in terrains) {
-            GenerateWaterTile(terrain, container.transform, worldCentre);
+            GenerateWaterTile(terrain, container.transform, worldCentre, playableRadius);
         }
     }
 
@@ -87,14 +104,12 @@ public class ProceduralSwampWater : MonoBehaviour {
         return new Color(1f, 1f, 1f, alpha);
     }
 
-    private bool IsInsideWaterRange(Vector2 point, Vector2 worldCentre) {
+    private bool IsInsideWaterRange(Vector2 point, Vector2 worldCentre, float radius) {
         float distance = Vector2.Distance(point, worldCentre);
-        return distance >= kingdomExclusionRadius && distance <= playableRadius;
+        return distance >= kingdomExclusionRadius && distance <= radius;
     }
 
-    /// Generates flat water wherever the terrain dips below the shared
-    /// water level. Vertex fades with depth so shorelines blend softly.
-    private void GenerateWaterTile(Terrain terrain, Transform parent, Vector2 worldCentre) {
+    private void GenerateWaterTile(Terrain terrain, Transform parent, Vector2 worldCentre, float radius) {
         Vector3 origin = terrain.transform.position;
         Vector3 terrainSize = terrain.terrainData.size;
 
@@ -121,7 +136,7 @@ public class ProceduralSwampWater : MonoBehaviour {
 
                 Vector2 centre = new Vector2((x0 + x1) * 0.5f, (z0 + z1) * 0.5f);
 
-                if (!IsInsideWaterRange(centre, worldCentre)) {
+                if (!IsInsideWaterRange(centre, worldCentre, radius)) {
                     continue;
                 }
 
@@ -190,5 +205,4 @@ public class ProceduralSwampWater : MonoBehaviour {
         waterObject.AddComponent<MeshRenderer>().sharedMaterial = swampWaterMaterial;
     }
 }
-
 

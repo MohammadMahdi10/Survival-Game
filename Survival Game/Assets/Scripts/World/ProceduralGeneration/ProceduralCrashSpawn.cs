@@ -30,8 +30,14 @@ public class ProceduralCrashSpawn : MonoBehaviour
     [SerializeField] private float spaceshipGroundOffset = 0f;
     [SerializeField] private float playerGroundOffset = 0.05f;
 
+    public float ShipFootprint => spaceshipFootprintRadius;
     public Transform Player => player;
     public bool HasPlacementReferences => player != null && crashedSpaceship != null;
+
+    public void UseWorld(ProceduralBiomeGenerator source)
+    {
+        biomeGenerator = source;
+    }
 
     [ContextMenu("Place Player And Spaceship")]
     public void PlacePlayerAndSpaceship()
@@ -46,7 +52,6 @@ public class ProceduralCrashSpawn : MonoBehaviour
             return;
         }
 
-        // Place on the actual surface when generating the full world.
         if (TryFindSite(cavePosition, false, out Pose ship, out Vector3 playerGround))
         {
             ApplyPlacement(ship, playerGround);
@@ -99,7 +104,6 @@ public class ProceduralCrashSpawn : MonoBehaviour
         return true;
     }
 
-    // The streaming caller can pass a cave position before the entrance mesh exists.
     public bool TryPlanCrashSite(
         Vector3 cavePosition,
         out Pose ship,
@@ -180,12 +184,10 @@ public class ProceduralCrashSpawn : MonoBehaviour
                 continue;
             }
 
-
             if (Mathf.Abs(playerY - shipY) > maximumHeightDifference)
             {
                 continue;
             }
-
 
             ship = new Pose(
                 new Vector3(shipXZ.x, shipY, shipXZ.y),
@@ -350,7 +352,7 @@ public class ProceduralCrashSpawn : MonoBehaviour
 
             if (seeded)
             {
-                // Measure the gradient at the same spacing as the terrain height samples.
+
                 float stepX = terrain.terrainData.heightmapScale.x;
                 float stepZ = terrain.terrainData.heightmapScale.z;
                 float x = position.x;
