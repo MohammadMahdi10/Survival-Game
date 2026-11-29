@@ -2,7 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-public class ProceduralCrashSpawn : MonoBehaviour {
+public class ProceduralCrashSpawn : MonoBehaviour
+{
     [Header("References")]
     [SerializeField] private ProceduralBiomeGenerator biomeGenerator;
     [SerializeField] private Transform player;
@@ -29,10 +30,97 @@ public class ProceduralCrashSpawn : MonoBehaviour {
     [SerializeField] private float spaceshipGroundOffset = 0f;
     [SerializeField] private float playerGroundOffset = 0.05f;
 
+    public Transform Player => player;
+    public bool HasPlacementReferences => player != null && crashedSpaceship != null;
+
     [ContextMenu("Place Player And Spaceship")]
-    public void PlacePlayerAndSpaceship() {
-        if (biomeGenerator == null || player == null || crashedSpaceship == null) {
+    public void PlacePlayerAndSpaceship()
+    {
+        if (biomeGenerator == null || player == null || crashedSpaceship == null)
+        {
             return;
+        }
+
+        if (!TryGetCavePosition(out Vector3 cavePosition))
+        {
+            return;
+        }
+
+        // Place on the actual surface when generating the full world.
+        if (TryFindSite(cavePosition, false, out Pose ship, out Vector3 playerGround))
+        {
+            ApplyPlacement(ship, playerGround);
+        }
+    }
+
+    [ContextMenu("Preview Seeded Crash Site")]
+    private void PreviewSeededCrashSite()
+    {
+        if (snowCaveGenerator == null)
+        {
+            Debug.LogWarning("Assign the Snow Cave Generator on CrashSpawnManager.", this);
+            return;
+        }
+
+        if (!snowCaveGenerator.TryPlanEntrancePosition(out Vector3 cavePosition))
+        {
+            Debug.LogWarning("No seeded Snow cave site found. Crash preview stopped.", this);
+            return;
+        }
+
+        if (TryPlanCrashSite(cavePosition, out Pose ship, out Vector3 playerGround))
+        {
+            Debug.Log(
+                $"Seed {biomeGenerator.seed}: cave ground {cavePosition}, ship ground {ship.position}, " +
+                $"player ground {playerGround}.", this
+            );
+        }
+        else
+        {
+            Debug.LogWarning("No suitable seeded crash site found.", this);
+        }
+    }
+
+    private bool TryGetCavePosition(out Vector3 position)
+    {
+        position = default;
+        if (snowCaveGenerator == null)
+        {
+            return false;
+        }
+
+        Transform entrance = snowCaveGenerator.transform.Find("GeneratedSnowCaveEntrance");
+        if (entrance == null)
+        {
+            return false;
+        }
+
+        position = entrance.position;
+        return true;
+    }
+
+    // The streaming caller can pass a cave position before the entrance mesh exists.
+    public bool TryPlanCrashSite(
+        Vector3 cavePosition,
+        out Pose ship,
+        out Vector3 playerGround
+    )
+    {
+        return TryFindSite(cavePosition, true, out ship, out playerGround);
+    }
+
+    private bool TryFindSite(
+        Vector3 cavePosition,
+        bool seeded,
+        out Pose ship,
+        out Vector3 playerGround
+    )
+    {
+        ship = default;
+        playerGround = default;
+        if (biomeGenerator == null)
+        {
+            return false;
         }
 
         Terrain[] terrains = { biomeGenerator.snowTerrain, biomeGenerator.plainsTerrain, biomeGenerator.desertTerrain, biomeGenerator.swampTerrain };
@@ -42,9 +130,11 @@ public class ProceduralCrashSpawn : MonoBehaviour {
         float maxX = float.NegativeInfinity;
         float maxZ = float.NegativeInfinity;
 
-        foreach (Terrain terrain in terrains) {
-            if (terrain == null || terrain.terrainData == null) {
-                return;
+        foreach (Terrain terrain in terrains)
+        {
+            if (terrain == null || terrain.terrainData == null)
+            {
+                return false;
             }
 
             Vector3 origin = terrain.GetPosition();
@@ -57,86 +147,95 @@ public class ProceduralCrashSpawn : MonoBehaviour {
 
         if (maximumRadius <= minimumRadius || spaceshipFootprintRadius <= 0f || playerDistanceFromSpaceship <= 0f)
         {
-            return;
+            return false;
         }
 
         Vector2 centre = new Vector2((minX + maxX) * 0.5f, (minZ + maxZ) * 0.5f);
         System.Random random = new System.Random(unchecked(biomeGenerator.seed + 71933));
-        if (snowCaveGenerator == null)
-        {
-            return;
-        }
-
-        Transform caveEntrance = snowCaveGenerator.transform.Find("GeneratedSnowCaveEntrance");
-
-        if (caveEntrance == null)
-        {
-            return;
-        }
-
         for (int attempt = 0; attempt < placementAttempts; attempt++)
         {
             float angle = (float)random.NextDouble() * Mathf.PI * 2f;
             float radius = Mathf.Sqrt(Mathf.Lerp(minimumRadius * minimumRadius, maximumRadius * maximumRadius, (float)random.NextDouble()));
             Vector2 shipXZ = centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
 
-            if (biomeGenerator.IsNearPlainsBossMountain(shipXZ.x, shipXZ.y, plainsMountainClearance + spaceshipFootprintRadius))
+            if (IsNearLandmark(shipXZ, spaceshipFootprintRadius, cavePosition))
             {
                 continue;
             }
-            if (IsNearLandmark(shipXZ, spaceshipFootprintRadius, caveEntrance)) continue;
-            if (!IsFlat(terrains, shipXZ, spaceshipFootprintRadius, out float shipY)) continue;
+            if (!IsFlat(seeded, terrains, shipXZ, spaceshipFootprintRadius, out float shipY))
+            {
+                continue;
+            }
 
             float facing = (float)random.NextDouble() * Mathf.PI * 2f;
             Vector2 forwardXZ = new Vector2(Mathf.Sin(facing), Mathf.Cos(facing));
             Vector2 playerXZ = shipXZ + forwardXZ * playerDistanceFromSpaceship;
 
-            if (biomeGenerator.IsNearPlainsBossMountain(playerXZ.x, playerXZ.y, plainsMountainClearance + 3f))
+            if (IsNearLandmark(playerXZ, 3f, cavePosition))
             {
                 continue;
             }
-            if (IsNearLandmark(playerXZ, 3f, caveEntrance)) continue;
-            if (!IsFlat(terrains, playerXZ, 3f, out float playerY)) continue;
+            if (!IsFlat(seeded, terrains, playerXZ, 3f, out float playerY))
+            {
+                continue;
+            }
 
 
             if (Mathf.Abs(playerY - shipY) > maximumHeightDifference)
-            { 
+            {
                 continue;
             }
 
 
-            crashedSpaceship.rotation = Quaternion.Euler(0f, facing * Mathf.Rad2Deg, 0f);
-
-            float spaceshipOffset = GetGroundOffset(crashedSpaceship);
-            crashedSpaceship.position = new Vector3(shipXZ.x, shipY + spaceshipOffset + spaceshipGroundOffset, shipXZ.y);
-
-            CharacterController controller = player.GetComponent<CharacterController>();
-            if (controller != null) controller.enabled = false;
-
-            float playerOffset = GetGroundOffset(player);
-            player.position = new Vector3(playerXZ.x, playerY + playerOffset + playerGroundOffset, playerXZ.y);
-
-            Rigidbody playerBody = player.GetComponent<Rigidbody>();
-            if (playerBody != null)
-            {
-                playerBody.position = player.position;
-                if (!playerBody.isKinematic)
-                {
-                    playerBody.velocity = Vector3.zero;
-                    playerBody.angularVelocity = Vector3.zero;
-                }
-            }
-
-            if (controller != null) controller.enabled = true;
-
-            return;
+            ship = new Pose(
+                new Vector3(shipXZ.x, shipY, shipXZ.y),
+                Quaternion.Euler(0f, facing * Mathf.Rad2Deg, 0f)
+            );
+            playerGround = new Vector3(playerXZ.x, playerY, playerXZ.y);
+            return true;
         }
+
+        return false;
     }
 
-
-    private bool IsNearLandmark(Vector2 position, float objectRadius, Transform caveEntrance)
+    public void ApplyPlacement(Pose ship, Vector3 playerGround)
     {
-        Vector2 caveXZ = new Vector2(caveEntrance.position.x, caveEntrance.position.z);
+        crashedSpaceship.rotation = ship.rotation;
+
+        float spaceshipOffset = GetGroundOffset(crashedSpaceship);
+        crashedSpaceship.position = ship.position + Vector3.up * (spaceshipOffset + spaceshipGroundOffset);
+
+        CharacterController controller = player.GetComponent<CharacterController>();
+        bool restoreController = controller != null && controller.enabled;
+        if (restoreController)
+        {
+            controller.enabled = false;
+        }
+
+        float playerOffset = GetGroundOffset(player);
+        player.position = playerGround + Vector3.up * (playerOffset + playerGroundOffset);
+
+        Rigidbody playerBody = player.GetComponent<Rigidbody>();
+        if (playerBody != null)
+        {
+            playerBody.position = player.position;
+            if (!playerBody.isKinematic)
+            {
+                playerBody.velocity = Vector3.zero;
+                playerBody.angularVelocity = Vector3.zero;
+            }
+        }
+
+        if (restoreController)
+        {
+            controller.enabled = true;
+        }
+
+    }
+
+    private bool IsNearLandmark(Vector2 position, float objectRadius, Vector3 cavePosition)
+    {
+        Vector2 caveXZ = new Vector2(cavePosition.x, cavePosition.z);
 
         if (Vector2.Distance(position, caveXZ) < snowCaveClearance + objectRadius)
         {
@@ -165,8 +264,14 @@ public class ProceduralCrashSpawn : MonoBehaviour {
 
         foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>())
         {
-            if (!renderer.enabled) continue;
-            if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer)) continue;
+            if (!renderer.enabled)
+            {
+                continue;
+            }
+            if (!(renderer is MeshRenderer) && !(renderer is SkinnedMeshRenderer))
+            {
+                continue;
+            }
 
             lowestY = Mathf.Min(lowestY, renderer.bounds.min.y);
         }
@@ -175,7 +280,10 @@ public class ProceduralCrashSpawn : MonoBehaviour {
         {
             foreach (Collider collider in root.GetComponentsInChildren<Collider>())
             {
-                if (!collider.enabled || collider.isTrigger) continue;
+                if (!collider.enabled || collider.isTrigger)
+                {
+                    continue;
+                }
                 lowestY = Mathf.Min(lowestY, collider.bounds.min.y);
             }
         }
@@ -183,11 +291,17 @@ public class ProceduralCrashSpawn : MonoBehaviour {
         return float.IsPositiveInfinity(lowestY) ? 0f : root.position.y - lowestY;
     }
 
-    private bool IsFlat(Terrain[] terrains, Vector2 centre, float radius, out float centreHeight)
+    private bool IsFlat(bool seeded, Terrain[] terrains, Vector2 centre, float radius, out float centreHeight)
     {
         centreHeight = 0f;
-        if (!TrySample(terrains, centre, out centreHeight, out float centreSlope)) return false;
-        if (centreSlope > maximumGroundSlope) return false;
+        if (!TrySample(seeded, terrains, centre, out centreHeight, out float centreSlope))
+        {
+            return false;
+        }
+        if (centreSlope > maximumGroundSlope)
+        {
+            return false;
+        }
 
         float lowest = centreHeight;
         float highest = centreHeight;
@@ -200,19 +314,28 @@ public class ProceduralCrashSpawn : MonoBehaviour {
                 float angle = i * Mathf.PI * 2f / 12f;
                 Vector2 sampleXZ = centre + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * sampleRadius;
 
-                if (!TrySample(terrains, sampleXZ, out float height, out float slope)) return false;
-                if (slope > maximumGroundSlope) return false;
+                if (!TrySample(seeded, terrains, sampleXZ, out float height, out float slope))
+                {
+                    return false;
+                }
+                if (slope > maximumGroundSlope)
+                {
+                    return false;
+                }
 
                 lowest = Mathf.Min(lowest, height);
                 highest = Mathf.Max(highest, height);
-                if (highest - lowest > maximumHeightDifference) return false;
+                if (highest - lowest > maximumHeightDifference)
+                {
+                    return false;
+                }
             }
         }
 
         return true;
     }
 
-    private bool TrySample(Terrain[] terrains, Vector2 position, out float height, out float slope)
+    private bool TrySample(bool seeded, Terrain[] terrains, Vector2 position, out float height, out float slope)
     {
         foreach (Terrain terrain in terrains)
         {
@@ -220,17 +343,48 @@ public class ProceduralCrashSpawn : MonoBehaviour {
             Vector3 size = terrain.terrainData.size;
 
             if (position.x < origin.x || position.x > origin.x + size.x ||
-                position.y < origin.z || position.y > origin.z + size.z) continue;
+                position.y < origin.z || position.y > origin.z + size.z)
+            {
+                continue;
+            }
 
-            float u = Mathf.Clamp01((position.x - origin.x) / size.x);
-            float v = Mathf.Clamp01((position.y - origin.z) / size.z);
-            height = terrain.SampleHeight(new Vector3(position.x, 0f, position.y)) + origin.y;
-            slope = terrain.terrainData.GetSteepness(u, v);
+            if (seeded)
+            {
+                // Measure the gradient at the same spacing as the terrain height samples.
+                float stepX = terrain.terrainData.heightmapScale.x;
+                float stepZ = terrain.terrainData.heightmapScale.z;
+                float x = position.x;
+                float z = position.y;
+                height = biomeGenerator.SampleWorldHeight(x, z);
+                float dx = (
+                    biomeGenerator.SampleWorldHeight(x + stepX, z) -
+                    biomeGenerator.SampleWorldHeight(x - stepX, z)
+                ) / (2f * stepX);
+                float dz = (
+                    biomeGenerator.SampleWorldHeight(x, z + stepZ) -
+                    biomeGenerator.SampleWorldHeight(x, z - stepZ)
+                ) / (2f * stepZ);
+                slope = Mathf.Atan(Mathf.Sqrt(dx * dx + dz * dz)) * Mathf.Rad2Deg;
+                if (float.IsNaN(height) || float.IsNaN(slope))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                float u = Mathf.Clamp01((position.x - origin.x) / size.x);
+                float v = Mathf.Clamp01((position.y - origin.z) / size.z);
+                height = terrain.SampleHeight(new Vector3(position.x, 0f, position.y)) + origin.y;
+                slope = terrain.terrainData.GetSteepness(u, v);
+            }
 
             if (avoidSwampWater && height <= biomeGenerator.SwampWaterLevel + 1f)
             {
                 biomeGenerator.GetBiomeBlend(position.x, position.y, out _, out _, out _, out float swampWeight);
-                if (swampWeight > 0.5f) return false;
+                if (swampWeight > 0.5f)
+                {
+                    return false;
+                }
             }
 
             return true;

@@ -2,13 +2,18 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-public class ProceduralBiomeGenerator : MonoBehaviour {
+public class ProceduralBiomeGenerator : MonoBehaviour
+{
     [Header("World Generation")]
     [SerializeField] private ProceduralEnvironmentSpawner environmentSpawner;
     [SerializeField] private DistantTerrainGenerator distantTerrainGenerator;
     [SerializeField] private ProceduralSwampWater swampWaterGenerator;
     [SerializeField] private ProceduralSnowCave snowCaveGenerator;
     [SerializeField] private ProceduralCrashSpawn crashSpawn;
+
+    public ProceduralCrashSpawn CrashSpawn => crashSpawn;
+    public ProceduralSnowCave SnowCave => snowCaveGenerator;
+    public Vector2 WorldCentre => worldCentre;
 
     [Header("Four Terrain Tiles")]
     public Terrain snowTerrain;
@@ -41,18 +46,21 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     [Header("Mountain Terrain Layers")]
     public TerrainLayer rockLayer;
 
-    private enum Biome {
+    private enum Biome
+    {
         Snow,
         Plains,
         Desert,
         Swamp
     }
-    private struct MountainPeak {
+    private struct MountainPeak
+    {
         public Vector2 position;
         public float radius;
         public float height;
 
-        public MountainPeak(float u, float v, float radius, float height) {
+        public MountainPeak(float u, float v, float radius, float height)
+        {
             this.position = new Vector2(u, v);
             this.radius = radius;
             this.height = height;
@@ -154,7 +162,7 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
     private const float SwampMarshFrequency = 0.0025f;
     private const float SwampMarshHeightAboveWater = -0.6f;
-    private const float SwampMarshStart = 0.35f;  
+    private const float SwampMarshStart = 0.35f;
     private const float SwampMarshEnd = 0.60f;
 
     private const float SwampMainCreekInnerWidth = 26f;
@@ -212,8 +220,11 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     private float terrainBaseY;
     private bool samplingReady;
 
-    private void ResizePlayableWorldTo7500() {
-        if (Application.isPlaying) {
+    private void ResizePlayableWorldTo7500()
+    {
+#if UNITY_EDITOR
+        if (Application.isPlaying)
+        {
             return;
         }
 
@@ -224,8 +235,10 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         float maxX = float.NegativeInfinity;
         float maxZ = float.NegativeInfinity;
 
-        foreach (Terrain terrain in terrains) {
-            if (terrain == null || terrain.terrainData == null || !uniqueData.Add(terrain.terrainData)) {
+        foreach (Terrain terrain in terrains)
+        {
+            if (terrain == null || terrain.terrainData == null || !uniqueData.Add(terrain.terrainData))
+            {
                 return;
             }
 
@@ -241,7 +254,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         float centreZ = (minZ + maxZ) * 0.5f;
         const float newTileSize = 3750f;
 
-        foreach (Terrain terrain in terrains) {
+        foreach (Terrain terrain in terrains)
+        {
             Vector3 origin = terrain.transform.position;
             Vector3 extent = terrain.terrainData.size;
             bool east = origin.x + extent.x * 0.5f > centreX;
@@ -260,27 +274,34 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
         samplingReady = false;
         UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
     }
 
     [ContextMenu("Generate World")]
-    public void GenerateWorld() {
-        if (!Application.isPlaying) {
+    public void GenerateWorld()
+    {
+        if (!Application.isPlaying)
+        {
             Terrain[] playableTerrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
             bool needsResize = false;
 
-            foreach (Terrain terrain in playableTerrains) {
-                if (terrain != null && terrain.terrainData != null) {
+            foreach (Terrain terrain in playableTerrains)
+            {
+                if (terrain != null && terrain.terrainData != null)
+                {
                     Vector3 size = terrain.terrainData.size;
 
-                    if (!Mathf.Approximately(size.x, 3750f) || !Mathf.Approximately(size.z, 3750f)) {
+                    if (!Mathf.Approximately(size.x, 3750f) || !Mathf.Approximately(size.z, 3750f))
+                    {
                         needsResize = true;
                         break;
                     }
                 }
             }
 
-            if (needsResize) {
+            if (needsResize)
+            {
                 ResizePlayableWorldTo7500();
             }
         }
@@ -288,15 +309,20 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         samplingReady = false;
         Terrain[] terrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
-        foreach (Terrain terrain in terrains) {
-            if (terrain == null || terrain.terrainData == null) {
+        foreach (Terrain terrain in terrains)
+        {
+            if (terrain == null || terrain.terrainData == null)
+            {
                 return;
             }
         }
 
-        for (int i = 0; i < terrains.Length; i++) {
-            for (int j = i + 1; j < terrains.Length; j++) {
-                if (terrains[i] == terrains[j] || terrains[i].terrainData == terrains[j].terrainData) {
+        for (int i = 0; i < terrains.Length; i++)
+        {
+            for (int j = i + 1; j < terrains.Length; j++)
+            {
+                if (terrains[i] == terrains[j] || terrains[i].terrainData == terrains[j].terrainData)
+                {
                     return;
                 }
             }
@@ -311,11 +337,13 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         Vector3 tileSize = terrains[0].terrainData.size;
         int heightmapResolution = terrains[0].terrainData.heightmapResolution;
 
-        foreach (Terrain terrain in terrains) {
+        foreach (Terrain terrain in terrains)
+        {
             Vector3 position = terrain.transform.position;
             Vector3 size = terrain.terrainData.size;
 
-            if (Mathf.Abs(position.y - baseY) > 0.01f || Vector3.Distance(size, tileSize) > 0.01f || terrain.terrainData.heightmapResolution != heightmapResolution) {
+            if (Mathf.Abs(position.y - baseY) > 0.01f || Vector3.Distance(size, tileSize) > 0.01f || terrain.terrainData.heightmapResolution != heightmapResolution)
+            {
                 return;
             }
 
@@ -332,7 +360,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
         System.Random random = new System.Random(seed);
 
-        for (int i = shuffled.Length - 1; i > 0; i--) {
+        for (int i = shuffled.Length - 1; i > 0; i--)
+        {
             int j = random.Next(i + 1);
 
             Biome temp = shuffled[i];
@@ -345,7 +374,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
         Terrain[] quadrantTerrains = new Terrain[4];
 
-        foreach (Terrain terrain in terrains) {
+        foreach (Terrain terrain in terrains)
+        {
             Vector3 p = terrain.transform.position;
             Vector3 s = terrain.terrainData.size;
 
@@ -354,14 +384,16 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
             int quadrant = north ? (east ? 1 : 0) : (east ? 3 : 2);
 
-            if (quadrantTerrains[quadrant] != null) {
+            if (quadrantTerrains[quadrant] != null)
+            {
                 return;
             }
 
             quadrantTerrains[quadrant] = terrain;
         }
 
-        foreach (Terrain terrain in quadrantTerrains) {
+        foreach (Terrain terrain in quadrantTerrains)
+        {
             if (terrain == null)
             {
                 return;
@@ -381,66 +413,33 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         terrainBaseY = baseY;
         samplingReady = true;
 
-        if (snowLayer == null || plainsLayer == null || desertLayer == null || swampLayer == null) {
+        if (snowLayer == null || plainsLayer == null || desertLayer == null || swampLayer == null)
+        {
             return;
         }
 
-        float maxSnowHeight = GetMaxSnowHeight();
-
-        foreach (Terrain terrain in quadrantTerrains) {
-            TerrainData data = terrain.terrainData;
-            int resolution = data.heightmapResolution;
-
-            float[,] heights = new float[resolution, resolution];
-
-            Vector3 origin = terrain.transform.position;
-            Vector3 size = data.size;
-
-
-            // 
-            for (int z = 0; z < resolution; z++) {
-                for (int x = 0; x < resolution; x++) {
-                    float worldX = origin.x + x / (float)(resolution - 1) * size.x;
-                    float worldZ = origin.z + z / (float)(resolution - 1) * size.z;
-
-                    float snow = GetBiomeHeight(Biome.Snow, worldX, worldZ);
-                    float plains = GetBiomeHeight(Biome.Plains, worldX, worldZ);
-                    float desert = GetBiomeHeight(Biome.Desert, worldX, worldZ);
-                    float swamp = GetBiomeHeight(Biome.Swamp, worldX, worldZ);
-
-                    float[] biomeHeights = { snow, plains, desert, swamp };
-
-                    GetBiomeWeights(worldX, worldZ, centreX, centreZ, out float nw, out float ne, out float sw, out float se);
-
-                    float height = biomeHeights[(int)shuffled[0]] * nw + biomeHeights[(int)shuffled[1]] * ne + biomeHeights[(int)shuffled[2]] * sw + biomeHeights[(int)shuffled[3]] * se;
-
-                    float distance = Vector2.Distance(new Vector2(worldX, worldZ), new Vector2(centreX, centreZ));
-
-                    float kingdomBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(kingdomRadius, kingdomRadius + kingdomBlendWidth, distance));
-
-                    height = Mathf.Lerp(kingdomHeight, height, kingdomBlend);
-
-                    heights[z, x] = Mathf.Clamp01(height / size.y);
-                }
-            }
-
-            data.SetHeights(0, 0, heights);
-            PaintBiomeTextures(terrain, shuffled, centreX, centreZ);
+        foreach (Terrain terrain in quadrantTerrains)
+        {
+            FillTerrainTile(terrain);
         }
 
-        if (environmentSpawner != null) {
+        if (environmentSpawner != null)
+        {
             environmentSpawner.GenerateVegetation();
         }
 
-        if (distantTerrainGenerator != null) {
+        if (distantTerrainGenerator != null)
+        {
             distantTerrainGenerator.GenerateDistantTerrain();
         }
 
-        if (swampWaterGenerator != null) {
+        if (swampWaterGenerator != null)
+        {
             swampWaterGenerator.GenerateSwampWater();
         }
 
-        if (snowCaveGenerator != null) {
+        if (snowCaveGenerator != null)
+        {
             snowCaveGenerator.GenerateSnowCaveEntrance();
         }
 
@@ -454,7 +453,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Initialises terrain sampling using the existing world settings.
     /// Reconstructs the biome order, noise offsets and world centre
     /// so distant terrain can generate without regenerating the main tiles.
-    private bool InitialiseWorldSampling() {
+    private bool InitialiseWorldSampling()
+    {
         Terrain[] terrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
         float minX = float.PositiveInfinity;
@@ -462,8 +462,10 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         float maxX = float.NegativeInfinity;
         float maxZ = float.NegativeInfinity;
 
-        foreach (Terrain terrain in terrains) {
-            if (terrain == null || terrain.terrainData == null) {
+        foreach (Terrain terrain in terrains)
+        {
+            if (terrain == null || terrain.terrainData == null)
+            {
                 return false;
             }
 
@@ -484,7 +486,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
         System.Random random = new System.Random(seed);
 
-        for (int i = sampledBiomes.Length - 1; i > 0; i--) {
+        for (int i = sampledBiomes.Length - 1; i > 0; i--)
+        {
             int j = random.Next(i + 1);
 
             Biome temp = sampledBiomes[i];
@@ -509,33 +512,96 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Calculates the terrain's space height at any X and Z position.
     /// Uses the same biome blending, terrain formulas and Kingdom clearing
     /// as the main generator, including positions beyond the current tiles.
-    public float SampleWorldHeight(float x, float z) {
-        if (!samplingReady && !InitialiseWorldSampling()) {
+    public float SampleWorldHeight(float x, float z)
+    {
+        if (!samplingReady && !InitialiseWorldSampling())
+        {
             return float.NaN;
         }
 
-        float[] biomeHeights = { GetSnowHeight(x, z), GetPlainsHeight(x, z), GetDesertHeight(x, z), GetSwampHeight(x, z) };
-
-        GetBiomeWeights(x, z, worldCentre.x, worldCentre.y, out float nw, out float ne, out float sw, out float se);
-
-        float height = biomeHeights[(int)sampledBiomes[0]] * nw + biomeHeights[(int)sampledBiomes[1]] * ne + biomeHeights[(int)sampledBiomes[2]] * sw + biomeHeights[(int)sampledBiomes[3]] * se;
-
-        float distance = Vector2.Distance(new Vector2(x, z), worldCentre);
-        float kingdomBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(kingdomRadius, kingdomRadius + kingdomBlendWidth, distance));
-
-        height = Mathf.Lerp(kingdomHeight, height, kingdomBlend);
-
-        return terrainBaseY + Mathf.Clamp(height, 0f, tileExtent.y);
+        return terrainBaseY + SampleLocalHeight(x, z);
     }
 
-    private void OnValidate() {
+    // Both full tiles and partial regions use this same seeded height calculation.
+    private float SampleLocalHeight(float x, float z)
+    {
+        GetBiomeWeights(
+            x, z, worldCentre.x, worldCentre.y,
+            out float nw, out float ne, out float sw, out float se
+        );
+
+        float height =
+            GetBiomeHeight(sampledBiomes[0], x, z) * nw +
+            GetBiomeHeight(sampledBiomes[1], x, z) * ne +
+            GetBiomeHeight(sampledBiomes[2], x, z) * sw +
+            GetBiomeHeight(sampledBiomes[3], x, z) * se;
+
+        float distance = Vector2.Distance(new Vector2(x, z), worldCentre);
+        float blend = Mathf.InverseLerp(
+            kingdomRadius, kingdomRadius + kingdomBlendWidth, distance
+        );
+
+        float localHeight = Mathf.Lerp(
+            kingdomHeight, height, Mathf.SmoothStep(0f, 1f, blend)
+        );
+
+        return Mathf.Clamp(localHeight, 0f, tileExtent.y);
+    }
+
+    // Used by both Generate World and runtime patches after seed initialisation.
+    public void FillTerrainTile(Terrain terrain)
+    {
+        TerrainData data = terrain.terrainData;
+        int resolution = data.heightmapResolution;
+        RectInt heightRegion = new RectInt(0, 0, resolution, resolution);
+
+        WriteHeightRegion(terrain, heightRegion);
+
+        // Texture slopes depend on the terrain heights being available first.
+        data.terrainLayers = new TerrainLayer[] {
+            snowLayer, plainsLayer, desertLayer, swampLayer, rockLayer, mudLayer
+        };
+
+        RectInt textureRegion = new RectInt(
+            0, 0, data.alphamapWidth, data.alphamapHeight
+        );
+
+        PaintBiomeTextures(terrain, sampledBiomes, worldCentre.x, worldCentre.y, textureRegion);
+    }
+
+    private void WriteHeightRegion(Terrain terrain, RectInt region)
+    {
+        TerrainData data = terrain.terrainData;
+        Vector3 origin = terrain.transform.position;
+        Vector3 size = data.size;
+        float lastSample = data.heightmapResolution - 1;
+        float[,] heights = new float[region.height, region.width];
+
+        // Use tile-wide coordinates so a patch samples the same ground as a full tile.
+        for (int z = 0; z < region.height; z++)
+        {
+            float worldZ = origin.z + (region.y + z) / lastSample * size.z;
+
+            for (int x = 0; x < region.width; x++)
+            {
+                float worldX = origin.x + (region.x + x) / lastSample * size.x;
+                heights[z, x] = SampleLocalHeight(worldX, worldZ) / size.y;
+            }
+        }
+
+        data.SetHeights(region.x, region.y, heights);
+    }
+
+    private void OnValidate()
+    {
         samplingReady = false;
     }
 
     /// Calculates biome weights using four pie shaped regions around the Kingdom.
     /// Seeded noise bends their shared boundaries without creating square divisions.
     /// The same weights are used for terrain heights and terrain textures.
-    private void GetBiomeWeights(float x, float z, float centreX, float centreZ, out float nw, out float ne, out float sw, out float se) {
+    private void GetBiomeWeights(float x, float z, float centreX, float centreZ, out float nw, out float ne, out float sw, out float se)
+    {
         float dx = x - centreX;
         float dz = z - centreZ;
         float distance = Mathf.Sqrt(dx * dx + dz * dz);
@@ -560,7 +626,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         se /= total;
     }
 
-    private float GetSectorWeight(float angle, float sectorAngle) {
+    private float GetSectorWeight(float angle, float sectorAngle)
+    {
         float angularDistance = Mathf.Abs(Mathf.DeltaAngle(angle, sectorAngle));
         return 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(45f - biomeAngleBlend, 45f + biomeAngleBlend, angularDistance));
     }
@@ -568,34 +635,37 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Paints the radial biomes with alpine snow and rock details.
     /// Keeps high summits snowy, exposes rock on steep mountain faces,
     /// and adds narrow, irregular snow streaks across rocky slopes.
-    private void PaintBiomeTextures(Terrain terrain, Biome[] shuffled, float centreX, float centreZ) {
+    private void PaintBiomeTextures(
+        Terrain terrain, Biome[] shuffled,
+        float centreX, float centreZ, RectInt region
+    )
+    {
         TerrainData data = terrain.terrainData;
 
-        data.terrainLayers = new TerrainLayer[] { snowLayer, plainsLayer, desertLayer, swampLayer, rockLayer, mudLayer };
-
-        int width = data.alphamapWidth;
-        int height = data.alphamapHeight;
-
+        int width = region.width;
+        int height = region.height;
         float[,,] splatmap = new float[height, width, 6];
 
         Vector3 origin = terrain.transform.position;
         Vector3 size = data.size;
 
-        for (int z = 0; z < height; z++) {
-            for (int x = 0; x < width; x++) {
-                float u = x / (float)(width - 1);
-                float v = z / (float)(height - 1);
+        for (int z = 0; z < height; z++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                float u = (region.x + x) / (float)(data.alphamapWidth - 1);
+                float v = (region.y + z) / (float)(data.alphamapHeight - 1);
 
                 float worldX = origin.x + u * size.x;
                 float worldZ = origin.z + v * size.z;
 
                 GetBiomeWeights(worldX, worldZ, centreX, centreZ, out float nw, out float ne, out float sw, out float se);
 
-                float[] weights = { nw, ne, sw, se };
-
-                for (int i = 0; i < shuffled.Length; i++) {
-                    splatmap[z, x, (int)shuffled[i]] += weights[i];
-                }
+                // The seed assigns one distinct biome to each quadrant.
+                splatmap[z, x, (int)shuffled[0]] = nw;
+                splatmap[z, x, (int)shuffled[1]] = ne;
+                splatmap[z, x, (int)shuffled[2]] = sw;
+                splatmap[z, x, (int)shuffled[3]] = se;
 
                 float snowWeight = splatmap[z, x, (int)Biome.Snow];
                 float slope = data.GetSteepness(u, v);
@@ -635,11 +705,13 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
             }
         }
 
-        data.SetAlphamaps(0, 0, splatmap);
+        data.SetAlphamaps(region.x, region.y, splatmap);
     }
 
-    public float GetSwampMudMask(float x, float z, float worldHeight) {
-        if (!samplingReady && !InitialiseWorldSampling()) {
+    public float GetSwampMudMask(float x, float z, float worldHeight)
+    {
+        if (!samplingReady && !InitialiseWorldSampling())
+        {
             return 0f;
         }
 
@@ -659,13 +731,16 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
     /// Returns how strongly mud should appear based on how close
     /// the ground is to the swamp waterline, so mud hugs the shores.
-    public float GetShoreMudMask(float worldHeight) {
+    public float GetShoreMudMask(float worldHeight)
+    {
         float distanceFromWaterline = Mathf.Abs(worldHeight - swampWaterLevel);
         return (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0f, MudShoreFalloff, distanceFromWaterline))) * MudShoreStrength;
     }
 
-    private float GetBiomeHeight(Biome biome, float x, float z) {
-        switch (biome) {
+    private float GetBiomeHeight(Biome biome, float x, float z)
+    {
+        switch (biome)
+        {
             case Biome.Snow:
                 return GetSnowHeight(x, z);
 
@@ -683,7 +758,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         }
     }
 
-    private float GetPlainsHeight(float x, float z) {
+    private float GetPlainsHeight(float x, float z)
+    {
         Vector2 p = GetWarpedPosition(x, z, PlainsWarpStrength);
 
         float largeNoise = SampleNoise(p.x, p.y, PlainsLargeFrequency, 173f, 291f);
@@ -714,7 +790,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Generates occasional large mountains within the Plains biome.
     /// Combines broad, smooth hills with smaller surface variations
     /// while preserving open areas and the central Kingdom clearing.
-    private float GetPlainsMountainHeight(float x, float z) {
+    private float GetPlainsMountainHeight(float x, float z)
+    {
         Vector2 p = GetWarpedPosition(x, z, PlainsWarpStrength);
 
         float regionNoise = SampleNoise(p.x, p.y, PlainsMountainRegionFrequency, 317f, 593f);
@@ -732,7 +809,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         return Mathf.Max(0f, mountainHeight + mountainDetails) * mountainMask * borderFade;
     }
 
-    private float GetDesertHeight(float x, float z) {
+    private float GetDesertHeight(float x, float z)
+    {
         float largeNoise = SampleNoise(x, z, DesertLargeFrequency, 247f, 581f);
         float baseTerrain = DesertBase + largeNoise * DesertBaseVariation;
 
@@ -746,7 +824,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
         float dunes = 0f;
 
-        if (duneMask > 0f) {
+        if (duneMask > 0f)
+        {
             dunes = GetDuneHeight(x, z) * duneMask * borderFade;
         }
 
@@ -755,8 +834,10 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
 
     /// Uses the exact same creek paths as terrain carving.
-    public float GetSwampWaterMask(float x, float z) {
-        if (!samplingReady && !InitialiseWorldSampling()) {
+    public float GetSwampWaterMask(float x, float z)
+    {
+        if (!samplingReady && !InitialiseWorldSampling())
+        {
             return 0f;
         }
 
@@ -765,15 +846,18 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
     /// Finds the direction of the Swamp biome from the world centre.
     /// Recalculates when the world seed or centre changes.
-    private Vector2 GetSwampCreekDirection() {
-        if (cachedCreekSeed == seed && cachedCreekCentre == worldCentre) {
+    private Vector2 GetSwampCreekDirection()
+    {
+        if (cachedCreekSeed == seed && cachedCreekCentre == worldCentre)
+        {
             return swampCreekDirection;
         }
 
         float bestWeight = -1f;
         Vector2 bestDirection = Vector2.up;
 
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < 16; i++)
+        {
             float angle = i * Mathf.PI * 2f / 16f;
             Vector2 direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
 
@@ -782,7 +866,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
             GetBiomeBlend(sampleX, sampleZ, out float snow, out float plains, out float desert, out float swamp);
 
-            if (swamp > bestWeight) {
+            if (swamp > bestWeight)
+            {
                 bestWeight = swamp;
                 bestDirection = direction;
             }
@@ -798,7 +883,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Positions the Plains mountain towards the outer edge of its biome.
     /// Randomises its angle and distance using the world seed while
     /// keeping the central Kingdom area clear for future structures.
-    private void SetPlainsCliffPosition(int plainsIndex) {
+    private void SetPlainsCliffPosition(int plainsIndex)
+    {
         Vector2 direction = GetSectorDirection(plainsIndex);
         Vector2 perpendicular = new Vector2(direction.y, -direction.x);
 
@@ -812,17 +898,20 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         plainsCliffCentre = worldCentre + rotatedDirection * distance;
     }
 
-    private float GetPlainsCliffHeight(float x, float z, float originalHeight) {
+    private float GetPlainsCliffHeight(float x, float z, float originalHeight)
+    {
         float distance = Vector2.Distance(new Vector2(x, z), plainsCliffCentre);
 
         float summitRadius = 150f;
         float mountainRadius = plainsCliffRadius + plainsCliffEdgeWidth;
 
-        if (distance >= mountainRadius) {
+        if (distance >= mountainRadius)
+        {
             return originalHeight;
         }
 
-        if (distance <= summitRadius) {
+        if (distance <= summitRadius)
+        {
             return plainsCliffHeight;
         }
 
@@ -832,7 +921,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         return Mathf.Lerp(originalHeight, plainsCliffHeight, slopeBlend);
     }
 
-    private float GetDesertHills(float x, float z) {
+    private float GetDesertHills(float x, float z)
+    {
         Vector2 p = GetWarpedPosition(x, z, DesertHillWarpStrength);
 
         float sum = 0f;
@@ -840,7 +930,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         float amplitude = 1f;
         float frequency = DesertHillFrequency;
 
-        for (int octave = 0; octave < DesertHillOctaves; octave++) {
+        for (int octave = 0; octave < DesertHillOctaves; octave++)
+        {
             sum += SampleNoise(p.x, p.y, frequency, 29f + octave * 173f, 47f + octave * 311f) * amplitude;
             totalAmplitude += amplitude;
 
@@ -853,21 +944,24 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         return Mathf.SmoothStep(0f, 1f, hills);
     }
 
-    private float GetDesertBasins(float x, float z) {
+    private float GetDesertBasins(float x, float z)
+    {
         float basinNoise = SampleNoise(x, z, DesertBasinFrequency, 233f, 877f);
 
         return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(DesertBasinStart, DesertBasinEnd, basinNoise));
     }
 
 
-    private float GetDuneHeight(float x, float z) {
+    private float GetDuneHeight(float x, float z)
+    {
         float largeDunes = GetDuneLayer(x, z, DuneLargeFrequency, 613f, 827f) * DuneLargeHeight;
         float smallerDunes = GetDuneLayer(x, z, DuneSmallFrequency, 137f, 419f) * DuneSmallHeight;
 
         return largeDunes + smallerDunes;
     }
 
-    private float GetDuneLayer(float x, float z, float frequency, float offsetA, float offsetB) {
+    private float GetDuneLayer(float x, float z, float frequency, float offsetA, float offsetB)
+    {
         Vector2 p = GetWarpedPosition(x, z, DuneWarpStrength);
 
         float acrossWind = p.x * DuneWindDirection.x + p.y * DuneWindDirection.y;
@@ -882,7 +976,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     }
 
 
-    private float GetSwampHeight(float x, float z) {
+    private float GetSwampHeight(float x, float z)
+    {
         Vector2 p = GetWarpedPosition(x, z, SwampWarpStrength);
 
         float largeNoise = SampleNoise(p.x, p.y, SwampLargeFrequency, 193f, 487f);
@@ -929,7 +1024,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
     /// Flattens parts of the swamp down to just above the waterline,
     /// creating wet mudflats that connect ponds and creeks.
-    private float ApplyMarshFlats(float height, Vector2 p) {
+    private float ApplyMarshFlats(float height, Vector2 p)
+    {
         float marshNoise = SampleNoise(p.x, p.y, SwampMarshFrequency, 211f, 577f);
         float marshMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(SwampMarshStart, SwampMarshEnd, marshNoise));
         float target = swampWaterLevel + SwampMarshHeightAboveWater;
@@ -945,7 +1041,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Creates a winding main creek with two smaller channels.
     /// Uses normalised SmoothStep values so water remains inside
     /// narrow rivers rather than flooding the surrounding swamp.
-    private float GetSwampCreekMask(float x, float z) {
+    private float GetSwampCreekMask(float x, float z)
+    {
         Vector2 direction = GetSwampCreekDirection();
         Vector2 offset = new Vector2(x - worldCentre.x, z - worldCentre.y);
 
@@ -976,7 +1073,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         return Mathf.Clamp01(creek * startFade * endFade);
     }
 
-    private float GetSnowHeight(float x, float z) {
+    private float GetSnowHeight(float x, float z)
+    {
         float lowlandNoise = SampleNoise(x, z, 0.003f, 51f, 73f);
         float hillNoise = SampleNoise(x, z, 0.008f, 91f, 143f);
         float lowlands = SnowLowlandBase + lowlandNoise * SnowLowlandNoiseHeight + hillNoise * SnowLowlandHillHeight;
@@ -993,8 +1091,10 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Returns how strongly a location belongs to the Plains biome.
     /// Allows distant terrain to generate large Plains mountains
     /// while respecting the existing radial biome boundaries.
-    public float GetPlainsBiomeWeight(float x, float z) {
-        if (!samplingReady && !InitialiseWorldSampling()) {
+    public float GetPlainsBiomeWeight(float x, float z)
+    {
+        if (!samplingReady && !InitialiseWorldSampling())
+        {
             return 0f;
         }
 
@@ -1009,8 +1109,10 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Returns how strongly a location belongs to the Snow biome.
     /// Allows distant mountains to follow the Snow region
     /// and blend naturally near neighbouring biome boundaries.
-    public float GetSnowBiomeWeight(float x, float z) {
-        if (!samplingReady && !InitialiseWorldSampling()) {
+    public float GetSnowBiomeWeight(float x, float z)
+    {
+        if (!samplingReady && !InitialiseWorldSampling())
+        {
             return 0f;
         }
 
@@ -1025,13 +1127,15 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Returns the contribution of each biome at a world position.
     /// Uses the same radial boundaries and seed as the main terrain
     /// so distant terrain textures follow the original biome transitions.
-    public void GetBiomeBlend(float x, float z, out float snow, out float plains, out float desert, out float swamp) {
+    public void GetBiomeBlend(float x, float z, out float snow, out float plains, out float desert, out float swamp)
+    {
         snow = 0f;
         plains = 0f;
         desert = 0f;
         swamp = 0f;
 
-        if (!samplingReady && !InitialiseWorldSampling()) {
+        if (!samplingReady && !InitialiseWorldSampling())
+        {
             return;
         }
 
@@ -1039,21 +1143,27 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
         float[] weights = { nw, ne, sw, se };
 
-        for (int i = 0; i < sampledBiomes.Length; i++) {
-            switch (sampledBiomes[i]) {
-                case Biome.Snow: {
+        for (int i = 0; i < sampledBiomes.Length; i++)
+        {
+            switch (sampledBiomes[i])
+            {
+                case Biome.Snow:
+                    {
                         snow = weights[i];
                         break;
                     }
-                case Biome.Plains: {
+                case Biome.Plains:
+                    {
                         plains = weights[i];
                         break;
                     }
-                case Biome.Desert: {
+                case Biome.Desert:
+                    {
                         desert = weights[i];
                         break;
                     }
-                case Biome.Swamp: {
+                case Biome.Swamp:
+                    {
                         swamp = weights[i];
                         break;
                     }
@@ -1061,12 +1171,14 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         }
     }
 
-    private float GetMountainHeight(float x, float z) {
+    private float GetMountainHeight(float x, float z)
+    {
         float ridges = GetRidgedNoise(x, z);
 
         float mountains = 0f;
 
-        foreach (MountainPeak peak in MountainPeaks) {
+        foreach (MountainPeak peak in MountainPeaks)
+        {
             mountains = SmoothMax(mountains, GetPeakHeight(x, z, peak, ridges), PeakBlendSharpness);
         }
 
@@ -1074,7 +1186,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     }
 
 
-    private float GetPeakHeight(float x, float z, MountainPeak peak, float ridges) {
+    private float GetPeakHeight(float x, float z, MountainPeak peak, float ridges)
+    {
         Vector2 centre = GetPeakWorldPosition(peak);
         float radius = peak.radius * tileExtent.x;
 
@@ -1096,13 +1209,15 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         return peak.height * body * Mathf.Lerp(RidgeMinScale, RidgeMaxScale, ridges);
     }
 
-    private float GetRidgedNoise(float x, float z) {
+    private float GetRidgedNoise(float x, float z)
+    {
         float sum = 0f;
         float totalAmplitude = 0f;
         float amplitude = 1f;
         float frequency = RidgeBaseFrequency;
 
-        for (int i = 0; i < RidgeOctaves; i++) {
+        for (int i = 0; i < RidgeOctaves; i++)
+        {
             float n = SampleNoise(x, z, frequency, i * 137f, i * 211f);
 
             n = 1f - Mathf.Abs(n * 2f - 1f);
@@ -1118,11 +1233,13 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         return sum / totalAmplitude;
     }
 
-    private float GetBorderFade(float x, float z) {
+    private float GetBorderFade(float x, float z)
+    {
         return GetBiomeBorderFade(x, z, MountainBorderFadeWidth);
     }
 
-    private Vector2 GetPeakWorldPosition(MountainPeak peak) {
+    private Vector2 GetPeakWorldPosition(MountainPeak peak)
+    {
         float lateral = (peak.position.x - 0.5f) * tileExtent.x * 1.5f;
         float outward = peak.position.y * tileExtent.z;
         Vector2 perpendicular = new Vector2(snowDirection.y, -snowDirection.x);
@@ -1131,10 +1248,12 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     }
 
 
-    private float GetMaxSnowHeight() {
+    private float GetMaxSnowHeight()
+    {
         float tallestPeak = 0f;
 
-        foreach (MountainPeak peak in MountainPeaks) {
+        foreach (MountainPeak peak in MountainPeaks)
+        {
             tallestPeak = Mathf.Max(tallestPeak, peak.height);
         }
 
@@ -1143,19 +1262,22 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         return maxLowlands + tallestPeak * RidgeMaxScale + SnowDetailAmplitude * 0.5f + PeakBlendSharpness;
     }
 
-    private float SampleNoise(float x, float z, float frequency, float offsetA, float offsetB) {
+    private float SampleNoise(float x, float z, float frequency, float offsetA, float offsetB)
+    {
         return Mathf.PerlinNoise(x * frequency + noiseOffsetX + offsetA, z * frequency + noiseOffsetZ + offsetB);
     }
 
 
-    private Vector2 GetWarpedPosition(float x, float z, float strength) {
+    private Vector2 GetWarpedPosition(float x, float z, float strength)
+    {
         float warpX = (SampleNoise(x, z, BiomeWarpFrequency, 151f, 263f) - 0.5f) * strength;
         float warpZ = (SampleNoise(x, z, BiomeWarpFrequency, 487f, 599f) - 0.5f) * strength;
 
         return new Vector2(x + warpX, z + warpZ);
     }
 
-    private float GetBiomeBorderFade(float x, float z, float fadeWidth) {
+    private float GetBiomeBorderFade(float x, float z, float fadeWidth)
+    {
         float distance = Vector2.Distance(new Vector2(x, z), worldCentre);
         float fade = Mathf.InverseLerp(kingdomRadius + kingdomBlendWidth, kingdomRadius + kingdomBlendWidth + fadeWidth, distance);
 
@@ -1163,30 +1285,39 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     }
 
 
-    private static float SmoothMax(float a, float b, float k) {
+    private static float SmoothMax(float a, float b, float k)
+    {
         float h = Mathf.Clamp01(0.5f + 0.5f * (b - a) / k);
         return Mathf.Lerp(a, b, h) + k * h * (1f - h);
     }
 
-    private static Vector2 GetSectorDirection(int sector) {
-        switch (sector) {
-            case 0: {
+    private static Vector2 GetSectorDirection(int sector)
+    {
+        switch (sector)
+        {
+            case 0:
+                {
                     return Vector2.up;
                 }
-            case 1: {
+            case 1:
+                {
                     return Vector2.right;
                 }
-            case 2: {
+            case 2:
+                {
                     return Vector2.left;
                 }
-            default: {
+            default:
+                {
                     return Vector2.down;
                 }
         }
     }
 
-    public bool IsInsidePlainsBossArena(float x, float z) {
-        if (!samplingReady && !InitialiseWorldSampling()) {
+    public bool IsInsidePlainsBossArena(float x, float z)
+    {
+        if (!samplingReady && !InitialiseWorldSampling())
+        {
             return false;
         }
 
@@ -1197,7 +1328,7 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
 
     public bool IsNearPlainsBossMountain(float x, float z, float clearance)
     {
-        if (!samplingReady)
+        if (!samplingReady && !InitialiseWorldSampling())
         {
             return true;
         }

@@ -12,6 +12,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour {
 
     private Dictionary<Vector2Int, Transform> vegetationChunks = new Dictionary<Vector2Int, Transform>();
     private Transform chunkContainer;
+    private Transform streamedTreeParent;
+    private ProceduralTerrainStreamer terrainStreamer;
 
     [Header("Chunk Rendering")]
     [SerializeField] private Transform player;
@@ -109,6 +111,11 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour {
     /// Starts automatically updating chunk visibility during gameplay.
     /// Finds the chunks created earlier using Generate Vegetation.
     private void Start() {
+        if (biomeGenerator != null)
+        {
+            terrainStreamer = biomeGenerator.GetComponent<ProceduralTerrainStreamer>();
+        }
+
         chunkContainer = transform.Find("GeneratedVegetation/Chunks");
 
         if (chunkContainer == null || player == null) {
@@ -131,6 +138,134 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour {
 
         UpdateChunkVisibility();
         InvokeRepeating(nameof(UpdateChunkVisibility), chunkUpdateInterval, chunkUpdateInterval);
+    }
+
+    private void SpawnPlainsTrees(Terrain[] terrains, Vector2 worldCentre, System.Random random, float minX, float maxX, float minZ, float maxZ) {
+        plainsTreePositions.Clear();
+
+        if (plainsTreePrefabs == null || plainsTreePrefabs.Length == 0)
+        {
+            return;
+        }
+
+        float size = Mathf.Max(1f, chunkSize);
+        int firstX = Mathf.FloorToInt(minX / size);
+        int lastX = Mathf.CeilToInt(maxX / size);
+        int firstZ = Mathf.FloorToInt(minZ / size);
+        int lastZ = Mathf.CeilToInt(maxZ / size);
+
+        for (int chunkX = firstX; chunkX < lastX; chunkX++)
+        {
+            for (int chunkZ = firstZ; chunkZ < lastZ; chunkZ++)
+            {
+                float left = Mathf.Max(minX, chunkX * size);
+                float right = Mathf.Min(maxX, (chunkX + 1) * size);
+                float bottom = Mathf.Max(minZ, chunkZ * size);
+                float top = Mathf.Min(maxZ, (chunkZ + 1) * size);
+
+                float centreX = (left + right) * 0.5f;
+                float centreZ = (bottom + top) * 0.5f;
+                float areaFraction = (right - left) * (top - bottom) / (size * size);
+
+                int budget = GetPlainsChunkTreeBudget(centreX, centreZ);
+                int target = Mathf.RoundToInt(budget * areaFraction);
+                int maxAttempts = target * 100;
+
+                if (Application.isPlaying && terrains.Length == 1)
+                {
+                    maxAttempts = Mathf.Min(maxAttempts, 300);
+                }
+
+                int spawned = 0;
+
+                for (int attempt = 0; attempt < maxAttempts && spawned < target; attempt++)
+                {
+                    float x = Mathf.Lerp(left, right, (float)random.NextDouble());
+                    float z = Mathf.Lerp(bottom, top, (float)random.NextDouble());
+                    Vector2 point = new Vector2(x, z);
+
+                    if (Vector2.Distance(point, worldCentre) < kingdomExclusionRadius)
+                    {
+                        continue;
+                    }
+
+                    biomeGenerator.GetBiomeBlend(x, z, out _, out float plains, out _, out _);
+
+                    if (plains < 0.85f || biomeGenerator.IsInsidePlainsBossArena(x, z))
+                    {
+                        continue;
+                    }
+
+                    if (random.NextDouble() > GetDistantPlainsTreeChance(x, z))
+                    {
+                        continue;
+                    }
+
+                    float spacing = GetDistantPlainsTreeSpacing(x, z);
+                    bool tooClose = false;
+
+                    foreach (Vector2 existing in plainsTreePositions)
+                    {
+                        if ((existing - point).sqrMagnitude < spacing * spacing)
+                        {
+                            tooClose = true;
+                            break;
+                        }
+                    }
+
+                    if (tooClose)
+                    {
+                        continue;
+                    }
+
+                    Terrain terrain = GetTerrainAtPosition(terrains, x, z);
+
+                    if (terrain == null)
+                    {
+                        continue;
+                    }
+
+                    Vector3 origin = terrain.transform.position;
+                    Vector3 terrainSize = terrain.terrainData.size;
+                    float u = Mathf.Clamp01((x - origin.x) / terrainSize.x);
+                    float v = Mathf.Clamp01((z - origin.z) / terrainSize.z);
+
+                    if (terrain.terrainData.GetSteepness(u, v) > maximumSlope)
+                    {
+                        continue;
+                    }
+
+                    GameObject prefab = plainsTreePrefabs[random.Next(plainsTreePrefabs.Length)];
+
+                    if (prefab == null)
+                    {
+                        continue;
+                    }
+
+                    Vector3 position = new Vector3(x, 0f, z);
+                    position.y = terrain.SampleHeight(position) + origin.y;
+
+                    float angle = (float)random.NextDouble() * 360f;
+                    GameObject tree = Instantiate(
+                        prefab,
+                        position,
+                        Quaternion.Euler(0f, angle, 0f),
+                        GetVegetationParent(x, z, true)
+                    );
+
+                    float scale = Mathf.Lerp(4f, 8f, (float)random.NextDouble());
+                    float height = Mathf.Lerp(0.85f, 1.4f, (float)random.NextDouble());
+
+                    tree.transform.localScale = Vector3.Scale(
+                        tree.transform.localScale,
+                        new Vector3(scale, scale * height, scale)
+                    );
+
+                    plainsTreePositions.Add(point);
+                    spawned++;
+                }
+            }
+        }
     }
 
     [ContextMenu("Generate Vegetation")]
@@ -183,134 +318,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour {
         chunks.transform.SetParent(container.transform, false);
         chunkContainer = chunks.transform;
 
-        List<Vector2> placedPositions = new List<Vector2>();
-        plainsTreePositions.Clear();
-
-        float size = Mathf.Max(1f, chunkSize);
-
-        int minChunkX = Mathf.FloorToInt(minX / size);
-        int maxChunkX = Mathf.CeilToInt(maxX / size);
-        int minChunkZ = Mathf.FloorToInt(minZ / size);
-        int maxChunkZ = Mathf.CeilToInt(maxZ / size);
-
-        for (int chunkX = minChunkX; chunkX < maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ < maxChunkZ; chunkZ++) {
-                float startX = Mathf.Max(minX, chunkX * size);
-                float endX = Mathf.Min(maxX, (chunkX + 1) * size);
-                float startZ = Mathf.Max(minZ, chunkZ * size);
-                float endZ = Mathf.Min(maxZ, (chunkZ + 1) * size);
-
-                float centreX = (startX + endX) * 0.5f;
-                float centreZ = (startZ + endZ) * 0.5f;
-
-                int targetTrees = GetPlainsChunkTreeBudget(centreX, centreZ);
-                int chunkSpawned = 0;
-                int attempts = 0;
-                int maxAttempts = targetTrees * 100;
-
-                while (chunkSpawned < targetTrees && attempts < maxAttempts) {
-                    attempts++;
-
-                    float x = Mathf.Lerp(startX, endX, (float)random.NextDouble());
-                    float z = Mathf.Lerp(startZ, endZ, (float)random.NextDouble());
-
-                    Vector2 point = new Vector2(x, z);
-                    float centreDistance = Vector2.Distance(point, worldCentre);
-
-                    if (centreDistance < kingdomExclusionRadius) {
-                        continue;
-                    }
-
-                    biomeGenerator.GetBiomeBlend(x, z, out float snow, out float plains, out float desert, out float swamp);
-
-                    if (plains < 0.85f) {
-                        continue;
-                    }
-
-                    if (biomeGenerator.IsInsidePlainsBossArena(x, z)) {
-                        continue;
-                    }
-
-                    float forestNoise = Mathf.PerlinNoise(x * forestNoiseScale + biomeGenerator.seed * 0.137f + 173f, z * forestNoiseScale + biomeGenerator.seed * 0.293f + 291f);
-                    float forestDensity = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(forestThreshold, forestThreshold + 0.2f, forestNoise));
-
-                    float woodlandNoise = Mathf.PerlinNoise(x * woodlandNoiseScale + biomeGenerator.seed * 0.173f + 391f, z * woodlandNoiseScale + biomeGenerator.seed * 0.227f + 617f);
-                    float woodlandMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(woodlandThreshold, woodlandThreshold + 0.15f, woodlandNoise));
-
-                    int chunkType = GetPlainsChunkType(x, z);
-
-                    float combinedDensity = Mathf.Max(forestDensity, woodlandMask * woodlandDensity);
-                    float spawnChance = Mathf.Lerp(scatteredTreeChance, 0.95f, combinedDensity);
-
-                    if ((float)random.NextDouble() > spawnChance) {
-                        continue;
-                    }
-
-                    float spacing = Mathf.Lerp(scatteredTreeSpacing, forestSpacing, combinedDensity);
-
-                    bool tooClose = false;
-
-                    foreach (Vector2 placed in placedPositions) {
-                        if (Vector2.Distance(point, placed) < spacing) {
-                            tooClose = true;
-                            break;
-                        }
-                    }
-
-                    if (tooClose) {
-                        continue;
-                    }
-
-                    Terrain currentTerrain = null;
-
-                    foreach (Terrain terrain in terrains) {
-                        Vector3 origin = terrain.transform.position;
-                        Vector3 candidateSize = terrain.terrainData.size;
-
-                        if (x >= origin.x && x <= origin.x + candidateSize.x && z >= origin.z && z <= origin.z + candidateSize.z) {
-                            currentTerrain = terrain;
-                            break;
-                        }
-                    }
-
-                    if (currentTerrain == null) {
-                        continue;
-                    }
-
-                    Vector3 terrainOrigin = currentTerrain.transform.position;
-                    Vector3 terrainSize = currentTerrain.terrainData.size;
-
-                    float u = Mathf.Clamp01((x - terrainOrigin.x) / terrainSize.x);
-                    float v = Mathf.Clamp01((z - terrainOrigin.z) / terrainSize.z);
-                    float slope = currentTerrain.terrainData.GetSteepness(u, v);
-
-                    if (slope > maximumSlope) {
-                        continue;
-                    }
-
-                    float y = currentTerrain.SampleHeight(new Vector3(x, 0f, z)) + terrainOrigin.y;
-
-                    GameObject prefab = plainsTreePrefabs[random.Next(plainsTreePrefabs.Length)];
-
-                    if (prefab == null) {
-                        continue;
-                    }
-
-                    GameObject tree = Instantiate(prefab, new Vector3(x, y, z), Quaternion.identity, GetVegetationParent(x, z, true));
-
-                    tree.transform.Rotate(0f, (float)random.NextDouble() * 360f, 0f);
-
-                    float scale = Mathf.Lerp(4f, 8f, (float)random.NextDouble());
-                    float heightMultiplier = Mathf.Lerp(0.85f, 1.4f, (float)random.NextDouble());
-
-                    tree.transform.localScale = Vector3.Scale(tree.transform.localScale, new Vector3(scale, scale * heightMultiplier, scale));
-
-                    placedPositions.Add(point);
-                    plainsTreePositions.Add(point);
-                    chunkSpawned++;
-                }
-            }
-        }
+        SpawnPlainsTrees(terrains, worldCentre, random, minX, maxX, minZ, maxZ);
 
         /// Generate the remaining vegetation using the existing biome rules.
         float areaMultiplier = GetPlayableAreaMultiplier();
@@ -1403,9 +1411,69 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour {
         return chunk.transform;
     }
 
-    /// Returns a separate parent for trees or smaller environment objects
-    /// within the same vegetation chunk.
+    public void HideGeneratedTrees()
+    {
+        Transform root = transform.Find("GeneratedVegetation/Chunks");
+
+        if (root == null)
+        {
+            return;
+        }
+
+        foreach (Transform chunk in root)
+        {
+            Transform trees = chunk.Find("Trees");
+
+            if (trees != null)
+            {
+                trees.gameObject.SetActive(false);
+            }
+        }
+    }
+
+    public void SpawnTreesForTile(Terrain tile, Vector2Int key, Vector2 worldCentre)
+    {
+        Vector3 origin = tile.transform.position;
+        Vector3 size = tile.terrainData.size;
+
+        float minX = origin.x;
+        float maxX = origin.x + size.x;
+        float minZ = origin.z;
+        float maxZ = origin.z + size.z;
+
+        int treeSeed = unchecked(
+            biomeGenerator.seed
+            + key.x * 73856093
+            + key.y * 19349663
+            + 8421
+        );
+
+        System.Random random = new System.Random(treeSeed);
+        Terrain[] terrains = { tile };
+
+        GameObject trees = new GameObject("Trees");
+        trees.transform.SetParent(tile.transform, false);
+        streamedTreeParent = trees.transform;
+
+        try
+        {
+            SpawnPlainsTrees(terrains, worldCentre, random, minX, maxX, minZ, maxZ);
+
+            SpawnSnowTreesByChunk(terrains, worldCentre);
+
+            GenerateSwampTrees(terrains, trees.transform, random, worldCentre,minX, maxX, minZ, maxZ);
+        }
+        finally
+        {
+            streamedTreeParent = null;
+        }
+    }
+
     private Transform GetVegetationParent(float x, float z, bool isTree) {
+        if (isTree && streamedTreeParent != null)
+        {
+            return streamedTreeParent;
+        }
         Transform chunk = GetVegetationChunk(x, z);
         string folderName = isTree ? "Trees" : "Details";
 
@@ -1447,6 +1515,11 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour {
             float dz = player.position.z - closestZ;
 
             bool shouldBeActive = dx * dx + dz * dz <= viewDistanceSqr;
+
+            if (shouldBeActive && terrainStreamer != null && terrainStreamer.isActiveAndEnabled)
+            {
+                shouldBeActive = terrainStreamer.HasGroundForArea(minX, minZ, chunkSize);
+            }
 
             if (chunk.gameObject.activeSelf != shouldBeActive) {
                 chunk.gameObject.SetActive(shouldBeActive);
