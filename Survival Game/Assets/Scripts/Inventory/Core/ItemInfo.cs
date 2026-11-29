@@ -54,4 +54,13 @@ public static class ItemInfo
 
     public static Color GetColor(ItemType item)
         => colors.TryGetValue(item, out var c) ? c : Color.white;
+
+    /// Weapon stats as text, shared by the crafting preview and the item popup
+    /// so they always show the same numbers. The separator lets one layout be
+    /// a single line and the other a list.
+    public static string DescribeWeapon(WeaponData data, string separator)
+        => "Damage multiplier: " + data.damageMultiplier + separator +
+           "Type: " + data.damageType + separator +
+           "Range: " + data.damageRange + separator +
+           "Arc: " + data.damageArea + "°";
 }

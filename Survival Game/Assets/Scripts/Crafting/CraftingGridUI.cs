@@ -61,7 +61,15 @@ public class CraftingGridUI : MonoBehaviour
         {
             int index = i;
             var slot = InventorySlotUI.Create(area, slotSize, index, true);
-            slot.OnClick = (_, right) => cursorStack.SetHeld(grid.Click(index, cursorStack.Held, right));
+            slot.OnClick = (_, right) =>
+            {
+                if (right && cursorStack.Held.IsEmpty)
+                {
+                    ItemInspectPopup.Show(grid.GetSlot(index), (RectTransform)slot.transform);
+                    return;
+                }
+                cursorStack.SetHeld(grid.Click(index, cursorStack.Held, right));
+            };
             ((RectTransform)slot.transform).anchoredPosition =
                 new Vector2((i % size) * step, -(i / size) * step);
             gridSlots[i] = slot;
@@ -69,7 +77,15 @@ public class CraftingGridUI : MonoBehaviour
 
         // The output sits level with the middle row. Clicking it crafts.
         outputSlot = InventorySlotUI.Create(area, slotSize, -2, true);
-        outputSlot.OnClick = (_, right) => cursorStack.SetHeld(grid.TakeOutput(cursorStack.Held));
+        outputSlot.OnClick = (_, right) =>
+        {
+            if (right && cursorStack.Held.IsEmpty)
+            {
+                ItemInspectPopup.Show(grid.Output, (RectTransform)outputSlot.transform);
+                return;
+            }
+            cursorStack.SetHeld(grid.TakeOutput(cursorStack.Held));
+        };
         ((RectTransform)outputSlot.transform).anchoredPosition =
             new Vector2(size * step - spacing + outputGap, -step);
     }
@@ -106,9 +122,6 @@ public class CraftingGridUI : MonoBehaviour
         WeaponData data = weaponStats.GetStats(item);
         if (data == null) return "";
 
-        return "\nDamage multiplier: " + data.damageMultiplier +
-               "  •  Type: " + data.damageType +
-               "  •  Range: " + data.damageRange +
-               "  •  Arc: " + data.damageArea + "°";
+        return "\n" + ItemInfo.DescribeWeapon(data, "  •  ");
     }
 }

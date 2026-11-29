@@ -86,8 +86,15 @@ public class InventoryGridUI : MonoBehaviour
     }
 
     private void OnSlotClicked(int index, bool rightClick)
-        => cursorStack.SetHeld(inventory.Interact(index, cursorStack.Held, rightClick));
-
+    {
+        // With nothing held, right-click inspects the item instead of moving it.
+        if (rightClick && cursorStack.Held.IsEmpty)
+        {
+            ItemInspectPopup.Show(inventory.GetSlot(index), (RectTransform)slots[index].transform);
+            return;
+        }
+        cursorStack.SetHeld(inventory.Interact(index, cursorStack.Held, rightClick));
+    }
     private void OnSlotHover(int index)
     {
         hoveredIndex = index;
@@ -104,7 +111,7 @@ public class InventoryGridUI : MonoBehaviour
                             "  •  Click: place or swap  •  Right-click: place one  •  Click outside: drop";
         else if (hoveredIndex >= 0 && !inventory.GetSlot(hoveredIndex).IsEmpty)
             hintText.text = ItemInfo.GetName(inventory.GetSlot(hoveredIndex).type) +
-                            "  •  Click: pick up  •  Right-click: take half";
+                            "  •  Click: pick up  •  Right-click: inspect item";
         else
             hintText.text = "Click an item to pick it up";
     }
