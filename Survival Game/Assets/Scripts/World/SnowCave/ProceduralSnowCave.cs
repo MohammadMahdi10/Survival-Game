@@ -83,6 +83,25 @@ public class ProceduralSnowCave : MonoBehaviour
             streamedEntrance.SetParent(transform, true);
             streamedEntrance.SetPositionAndRotation(position, Quaternion.LookRotation(plannedDownhill));
             BuildEntrance(streamedEntrance, plannedRandom, new Terrain[] { tile });
+
+            GameObject door = new GameObject("Snow Cave Doorway");
+            door.transform.SetParent(streamedEntrance, false);
+            door.transform.localPosition = new Vector3(
+                0f, openingHeight * 0.31f, facadeDepth * 0.38f - 0.55f
+            );
+
+            BoxCollider trigger = door.AddComponent<BoxCollider>();
+            trigger.isTrigger = true;
+            trigger.size = new Vector3(openingWidth * 0.72f, openingHeight * 0.65f, 1.25f);
+
+            Rigidbody body = door.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+
+            door.AddComponent<SnowCaveDoorway>().Configure(
+                biomeGenerator.CrashSpawn.Player,
+                biomeGenerator.GetComponent<ProceduralTerrainStreamer>()
+            );
         }
         streamedEntrance.gameObject.SetActive(true);
     }

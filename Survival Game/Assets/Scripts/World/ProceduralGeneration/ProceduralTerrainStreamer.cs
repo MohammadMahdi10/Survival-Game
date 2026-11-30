@@ -27,6 +27,16 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private Vector2 centre;
     private Transform chunkRoot;
     private bool ready;
+    public bool WorldReady => ready;
+    public Transform NavigationPlayer => player;
+    public Vector2 NavigationCentre => centre;
+    public float NavigationRadius => playableRadius;
+    public int TerrainChunkSize => ChunkSize;
+
+    public bool TryGetPlayableChunk(Vector2Int key, out Terrain tile)
+    {
+        return chunks.TryGetValue(key, out tile);
+    }
 
     private readonly Dictionary<Vector2Int, GameObject> scenery = new Dictionary<Vector2Int, GameObject>();
     private readonly HashSet<Vector2Int> decorated = new HashSet<Vector2Int>();
@@ -154,6 +164,10 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         crash.ApplyPlacement(ship, start);
         Physics.SyncTransforms();
         ready = true;
+        if (!TryGetComponent(out ProceduralNavMeshManager navigation))
+        {
+            gameObject.AddComponent<ProceduralNavMeshManager>();
+        }
         Debug.Log(
             $"World ready | Seed {generator.seed} | Kingdom {centre} | Ship {ship.position} | Snow cave {cave}",
             this
@@ -502,6 +516,11 @@ public class ProceduralTerrainStreamer : MonoBehaviour
 
     private void OnDestroy()
     {
+        ready = false;
+        if (TryGetComponent(out ProceduralNavMeshManager navigation))
+        {
+            navigation.enabled = false;
+        }
         if (configured)
         {
             RenderSettings.fogStartDistance = oldFogStart;
