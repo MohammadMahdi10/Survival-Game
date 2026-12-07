@@ -31,6 +31,10 @@ public class EnemyHealth : MonoBehaviour
 
     [Header("UI Settings")]
     public Image healthFillImage;
+    public float healthBarShowDistance = 20f;
+
+    private Canvas barCanvas;
+    private Transform playerTransform;
 
     [Header("Quest Settings")]
     public bool isMiniBoss;
@@ -48,12 +52,33 @@ public class EnemyHealth : MonoBehaviour
     void Start()
     {
         currentHealth = maxHealth;
+
+        if (healthFillImage != null)
+        {
+            barCanvas = healthFillImage.GetComponentInParent<Canvas>();
+        }
+
+        GameObject p = GameObject.FindWithTag("Player");
+        if (p != null) playerTransform = p.transform;
+        else if (Camera.main != null) playerTransform = Camera.main.transform;
+
         UpdateHealthUI();
     }
 
-    /// Updates the health bar to reflect the enemy's remaining health.
-    /// Uses a proportion of maximum health so the same UI works
-    /// for enemies with different health values.
+    void Update()
+    {
+        if(barCanvas == null) return;
+
+        bool isDamaged = currentHealth < maxHealth;
+        bool inRange = playerTransform == null ||
+            (playerTransform.position - transform.position).sqrMagnitude <= healthBarShowDistance * healthBarShowDistance;
+
+        barCanvas.enabled = isDamaged && inRange;
+    }
+
+    //Updates the health bar to reflect the enemy's remaining health.
+    //Uses a proportion of maximum health so the same UI works
+    //for enemies with different health values.
     void UpdateHealthUI()
     {
         if (healthFillImage != null)
@@ -62,9 +87,9 @@ public class EnemyHealth : MonoBehaviour
         }
     }
 
-    /// Applies incoming damage and updates the enemy's health.
-    /// Fire weapons deal extra damage to ice enemies to reward
-    /// using the correct elemental weapon against their weakness.
+    //Applies incoming damage and updates the enemy's health.
+    //Fire weapons deal extra damage to ice enemies to reward
+    //using the correct elemental weapon against their weakness.
     public void TakeDamage(float damage, ItemType weaponType = ItemType.BasicSword)
     {
         float finalDamage = damage;
@@ -87,9 +112,9 @@ public class EnemyHealth : MonoBehaviour
         }
     }
 
-    /// Handles enemy death, including quest updates and item drops.
-    /// Defeating a mini-boss also increases world difficulty so
-    /// subsequent encounters become more challenging.
+    //Handles enemy death, including quest updates and item drops.
+    //Defeating a mini-boss also increases world difficulty so
+    //subsequent encounters become more challenging.
     void Die() {
 
         Debug.Log("Enemy has died!");
@@ -111,8 +136,8 @@ public class EnemyHealth : MonoBehaviour
 
         if (dropsItem) {
 
-            // Disable colliders before spawning loot so it can
-            // appear near the enemy without colliding with its body.
+            //Disable colliders before spawning loot so it can
+            //appear near the enemy without colliding with its body.
             foreach (Collider c in GetComponentsInChildren<Collider>()) {
                 c.enabled = false;
             }
