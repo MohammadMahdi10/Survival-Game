@@ -14,6 +14,8 @@ public class WorldDifficultyManager : MonoBehaviour {
     [Header("UI")]
     public TMP_Text difficultyText;
 
+    private HashSet<BiomeType> defeatedBossTypes = new HashSet<BiomeType>();
+
     /// Displays the starting difficulty when the game begins
     /// so the HUD shows the correct multiplier immediately.
     private void Start() {
@@ -22,10 +24,13 @@ public class WorldDifficultyManager : MonoBehaviour {
 
     /// Increases world difficulty after a mini-boss is defeated.
     /// This makes the game more challenging as the player progresses.
-    public void MiniBossDefeated() {
-        worldDifficulty += difficultyIncreasePerBoss;
+    public void MiniBossDefeated(BiomeType biome) {
+        if (defeatedBossTypes.Add(biome))
+        {
+            worldDifficulty += difficultyIncreasePerBoss;
 
-        UpdateUI();
+            UpdateUI();
+        }
     }
 
     /// Updates the displayed difficulty multiplier.

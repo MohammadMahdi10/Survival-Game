@@ -124,7 +124,7 @@ public class EnemyHealth : MonoBehaviour
             }
 
             if (worldDifficultyManager != null) {
-                worldDifficultyManager.MiniBossDefeated();
+                worldDifficultyManager.MiniBossDefeated(biomeType);
             }
         }
 

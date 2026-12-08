@@ -30,7 +30,7 @@ public class PlayerStats : MonoBehaviour
     public float maxHunger = 100f;
     public float currentHunger = 100f;
     public float hungerDrain = 1f;
-    public float hungerGain = 2f;
+    public float hungerGain = 1f;
 
     [Header("Combat")]
     public float damageReduction = 1f;
@@ -97,6 +97,10 @@ public class PlayerStats : MonoBehaviour
 
         UpdateDifficultyStats();
         UpdateStatBars();
+
+        if (Input.GetKeyDown("q")){
+            StartCoroutine(hungerHealthRefill(10f));
+        }
 
         if (currentHunger <= 20f){
             staminaRegenRate = 0;
@@ -255,14 +259,6 @@ public class PlayerStats : MonoBehaviour
         currentHunger = Mathf.Clamp(
             currentHunger + amount, 0f, maxHunger
         );
-        if (amount > 0){
-            if (currentHunger >= 95){
-                StartCoroutine(HealthRefill((amount + currentHunger - 100)+ (amount - (amount + currentHunger - 100))/2f));
-            }
-            else{
-                StartCoroutine(HealthRefill(amount/2));
-            }
-        }
     }
 
     /// Gradually drains the player's hunger over time.
@@ -298,6 +294,21 @@ public class PlayerStats : MonoBehaviour
         for (int i = 0; i < healthAmount; i++) 
         {
             ChangeHunger(healthGain);
+            yield return new WaitForSeconds(1f);
+        }
+    }
+
+    private IEnumerator hungerHealthRefill(float hungerAmount)
+    {
+        for (int i = 0; i < hungerAmount; i++) 
+        {
+            ChangeHunger(hungerGain);
+            if (currentHunger >= 95){
+                Heal(healthGain);
+            }
+            else{
+                Heal(healthGain/2);
+            }
             yield return new WaitForSeconds(1f);
         }
     }
