@@ -261,8 +261,22 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
         UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
     }
 
+    private void Awake()
+    {
+        if (Stranded.Core.GameSession.HasSeed)
+        {
+            seed = Stranded.Core.GameSession.Seed;
+        }
+    }
+
     [ContextMenu("Generate World")]
     public void GenerateWorld() {
+
+        if (Stranded.Core.GameSession.HasSeed)
+        {
+            seed = Stranded.Core.GameSession.Seed;
+        }
+
         if (!Application.isPlaying) {
             Terrain[] playableTerrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
@@ -449,6 +463,12 @@ public class ProceduralBiomeGenerator : MonoBehaviour {
     /// Reconstructs the biome order, noise offsets and world centre
     /// so distant terrain can generate without regenerating the main tiles.
     private bool InitialiseWorldSampling() {
+
+        if (Stranded.Core.GameSession.HasSeed)
+        {
+            seed = Stranded.Core.GameSession.Seed;
+        }
+
         Terrain[] terrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
         float minX = float.PositiveInfinity;
