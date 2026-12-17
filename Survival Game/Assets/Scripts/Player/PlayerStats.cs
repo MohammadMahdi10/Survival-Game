@@ -11,6 +11,7 @@ public class PlayerStats : MonoBehaviour
     [Header("Health")]
     public float maxHealth = 100f;
     public float currentHealth = 100f;
+    public float healthGain = 2f;
 
     [Header("UI")]
     public GameObject gameOverUI;
@@ -29,6 +30,7 @@ public class PlayerStats : MonoBehaviour
     public float maxHunger = 100f;
     public float currentHunger = 100f;
     public float hungerDrain = 1f;
+    public float hungerGain = 2f;
 
     [Header("Combat")]
     public float damageReduction = 1f;
@@ -255,10 +257,10 @@ public class PlayerStats : MonoBehaviour
         );
         if (amount > 0){
             if (currentHunger >= 95){
-                Heal((amount + currentHunger - 100)+ (amount - (amount + currentHunger - 100))/2f);
+                StartCoroutine(HealthRefill((amount + currentHunger - 100)+ (amount - (amount + currentHunger - 100))/2f));
             }
             else{
-                Heal(amount/2);
+                StartCoroutine(HealthRefill(amount/2));
             }
         }
     }
@@ -280,6 +282,24 @@ public class PlayerStats : MonoBehaviour
         staminaCooldownReady = false;
         yield return new WaitForSeconds(cooldown);
         staminaCooldownReady = true;
+    }
+
+    private IEnumerator HungerRefill(float hungerAmount)
+    {
+        for (int i = 0; i < hungerAmount; i++) 
+        {
+            ChangeHunger(hungerGain);
+            yield return new WaitForSeconds(1f);
+        }
+    }
+
+    private IEnumerator HealthRefill(float healthAmount)
+    {
+        for (int i = 0; i < healthAmount; i++) 
+        {
+            ChangeHunger(healthGain);
+            yield return new WaitForSeconds(1f);
+        }
     }
 
     /// Updates the health, hunger, and stamina UI bars.

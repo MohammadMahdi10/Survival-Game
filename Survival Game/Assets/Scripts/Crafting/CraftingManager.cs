@@ -1,121 +1,81 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-/// Manages crafting recipes and allows the player to craft items
-/// using materials stored in their backpack.
+/// Holds all crafting recipes and decides which ones the player has unlocked.
+/// Recipes are data in one list, so a new sword is a single added line and
+/// needs no change to the crafting grid or its UI.
 public class CraftingManager : MonoBehaviour
 {
     [SerializeField] private GridInventory backpack;
-    [SerializeField] private Transform player;
 
-    private Dictionary<ItemType, Dictionary<ItemType, int>> recipes;
+    public event Action<CraftingRecipe> RecipeUnlocked;
 
+    private List<CraftingRecipe> recipes;
+    private readonly HashSet<ItemType> seen = new();
 
-    /// Creates the crafting recipes only when they are first needed.
-    /// Keeping recipes in one dictionary allows new craftable items
-    /// to be added without changing the crafting methods.
-    private Dictionary<ItemType, Dictionary<ItemType, int>> Recipes
+    private List<CraftingRecipe> Recipes
     {
         get
         {
             if (recipes == null)
             {
-                recipes = new Dictionary<ItemType, Dictionary<ItemType, int>>
+                recipes = new List<CraftingRecipe>
                 {
-                    [ItemType.BasicSword] = new()
-                    {
-                        [ItemType.Wood] = 2,
-                        [ItemType.PlainsStone] = 2
-                    },
-                    [ItemType.FireSword] = new()
-                    {
-                        [ItemType.Wood] = 2,
-                        [ItemType.DesertStone] = 4
-                    },
-                    [ItemType.WaterBucket] = new()
-                    {
-                        [ItemType.Wood] = 3,
-                        [ItemType.PlainsStone] = 1
-                    }
+                    // Blade pieces stacked above a handle, as in Minecraft.
+                    // Wood stands in for the handle and stone for the blade until real parts exist.
+                    new CraftingRecipe(ItemType.BasicSword, new[] { "S", "S", "W" },
+                        new() { ['S'] = ItemType.PlainsStone, ['W'] = ItemType.Wood }),
+
+                    new CraftingRecipe(ItemType.FireSword, new[] { "D", "D", "W" },
+                        new() { ['D'] = ItemType.DesertStone, ['W'] = ItemType.Wood }),
+
+                    // Demo of discovery: this recipe only works once Plains Stone has been picked up.
+                    // Placeholder condition, change it to whatever should teach the player the recipe.
+                    new CraftingRecipe(ItemType.WaterBucket, new[] { "WSW", " W " },
+                        new() { ['W'] = ItemType.Wood, ['S'] = ItemType.PlainsStone },
+                        unlockedBy: ItemType.PlainsStone),
                 };
             }
             return recipes;
         }
     }
 
-    /// Gets the crafting recipe for an item.
-    /// Returns null if the item has no recipe.
-    public Dictionary<ItemType, int> GetRecipe(ItemType item)
+    /// Finds the recipe that fits the grid, whether or not it is unlocked, so
+    /// the UI can tell "no such recipe" apart from "not discovered yet".
+    public CraftingRecipe FindMatch(ItemStack[] grid, int size)
     {
-        return Recipes.TryGetValue(item, out var recipe) ? recipe : null;
+        foreach (var recipe in Recipes)
+            if (recipe.Matches(grid, size)) return recipe;
+        return null;
     }
 
+    public bool IsUnlocked(CraftingRecipe recipe)
+        => recipe.unlockedBy == null || seen.Contains(recipe.unlockedBy.Value);
 
-    /// Checks whether the backpack contains every material required
-    /// by the recipe. This prevents crafting when resources are missing,
-    /// ensuring materials cannot be used beyond what the player owns.
-    public bool CanCraft(ItemType item)
+    private void OnEnable()
     {
-        var ingredients = GetRecipe(item);
-        if (ingredients == null) return false;
-
-        foreach (var ingredient in ingredients)
-            if (backpack.Count(ingredient.Key) < ingredient.Value)
-                return false;
-
-        return true;
+        backpack.Changed += RecordSeenItems;
+        RecordSeenItems();
     }
 
+    private void OnDisable() => backpack.Changed -= RecordSeenItems;
 
-    /// Crafts an item only when all required materials are available.
-    /// Consumes the ingredients and attempts to store the finished item.
-    /// If the backpack is full, the item is dropped near the player
-    /// so the crafted item is not lost.
-    public bool Craft(ItemType item)
+    /// Remembers every item type the player has ever held. Once an item is seen,
+    /// any recipe waiting on it unlocks, and the player is told.
+    private void RecordSeenItems()
     {
-        if (!CanCraft(item))
+        for (int i = 0; i < backpack.SlotCount; i++)
         {
-            Debug.Log("Not enough materials for " + item);
-            return false;
-        }
+            ItemStack stack = backpack.GetSlot(i);
+            if (stack.IsEmpty || !seen.Add(stack.type)) continue;
 
-        foreach (var ingredient in GetRecipe(item))
-            for (int i = 0; i < ingredient.Value; i++)
-                backpack.RemoveOne(ingredient.Key);
-
-        if (backpack.TryAddItem(item) != null)
-        {
-            Debug.Log("Crafted " + item);
+            foreach (var recipe in Recipes)
+            {
+                if (recipe.unlockedBy != stack.type) continue;
+                PromptUI.Show("Recipe unlocked: " + ItemInfo.GetName(recipe.result));
+                RecipeUnlocked?.Invoke(recipe);
+            }
         }
-        else
-        {
-            Vector3 center = player.position + player.forward * 1.5f;
-            WorldPickup.DropNear(item, center, 0.7f);
-            Debug.Log("Crafted " + item + ", but the backpack is full so it dropped on the ground");
-        }
-        return true;
     }
-
-    private ItemType selectedRecipe;
-    private bool hasSelection;
-
-    /// Saves the recipe selected by the player in the crafting menu.
-    public void SelectRecipe(ItemType item)
-    {
-        selectedRecipe = item;
-        hasSelection = true;
-    }
-
-    /// Attempts to craft the currently selected recipe.
-    /// Displays a message if no recipe has been selected.
-    public void CraftSelected()
-    {
-        if (!hasSelection)
-        {
-            Debug.Log("No recipe selected");
-            return;
-        }
-        Craft(selectedRecipe);
-    }
-
 }

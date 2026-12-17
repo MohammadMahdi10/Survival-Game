@@ -1,66 +1,47 @@
 using System;
 using UnityEngine;
 
-/// Manages the player's equipped item.
-/// Allows items to be equipped from an inventory and returns
-/// previous equipment to the backpack or world to prevent item loss.
+/// Works out what the player is holding from the selected hotbar slot.
+/// Held-item visuals and combat already read this class, so keeping its
+/// public members (HasEquipped, Equipped, Changed) means they keep working
+/// without edits now that equipping is just selecting a hotbar slot.
 public class EquipmentManager : MonoBehaviour
 {
-    [SerializeField] private GridInventory backpack;
-    [SerializeField] private Transform player;
+    [SerializeField] private GridInventory backpack; // the single inventory (hotbar + backpack)
+    [SerializeField] private Hotbar hotbar;
 
     public event Action Changed;
 
     public bool HasEquipped { get; private set; }
     public ItemType Equipped { get; private set; }
 
-    /// Checks whether the player currently has a specific item equipped.
     public bool IsEquipped(ItemType type) => HasEquipped && Equipped == type;
 
-    /// Equips an item from an inventory if it is equippable.
-    /// Removes the item from its original grid and returns any previously
-    /// equipped item to the backpack so it is not lost.
-    /// Notifies other scripts when the equipped item changes.
-    public bool Equip(GridInventory from, PlacedItem item)
+    private void OnEnable()
     {
-        if (!ItemShapes.IsEquippable(item.type)) return false;
-
-        ItemType newType = item.type;
-        from.Remove(item);
-
-
-        // Return the previous item before replacing it with the new equipment.
-        if (HasEquipped) ReturnToBackpack(Equipped);
-
-        Equipped = newType;
-        HasEquipped = true;
-        Changed?.Invoke();
-        Debug.Log("EQUIPPED: " + Equipped);
-        return true;
+        hotbar.SelectionChanged += Refresh;
+        backpack.Changed += Refresh; // the held stack can change without the selection moving
+        Refresh();
     }
 
-
-    /// Unequips the current item and returns it to the backpack.
-    /// Notifies other scripts so the equipment display can update.
-    public void Unequip()
+    private void OnDisable()
     {
-        if (!HasEquipped) return;
-
-        ItemType old = Equipped;
-        HasEquipped = false;
-        ReturnToBackpack(old);
-        Changed?.Invoke();
+        hotbar.SelectionChanged -= Refresh;
+        backpack.Changed -= Refresh;
     }
 
-    /// Attempts to return an item to the player's backpack.
-    /// Drops it near the player if there is no space,
-    /// preventing equipped items from being lost.
-    private void ReturnToBackpack(ItemType type)
+    /// Recomputes the held item and only raises Changed when it really changed.
+    /// The inventory changes often (every pickup), and the hand model and
+    /// feedback should not rebuild every time an unrelated slot is updated.
+    private void Refresh()
     {
-        if (backpack.TryAddItem(type) != null) return;
+        ItemStack stack = hotbar.SelectedStack;
+        bool has = !stack.IsEmpty && ItemInfo.IsEquippable(stack.type);
 
-        Vector3 center = player.position + player.forward * 1.5f;
-        WorldPickup.DropNear(type, center, 0.7f);
-        Debug.Log(type + " didn't fit in the backpack, so it was dropped on the ground");
+        if (has == HasEquipped && (!has || stack.type == Equipped)) return;
+
+        HasEquipped = has;
+        if (has) Equipped = stack.type;
+        Changed?.Invoke();
     }
 }

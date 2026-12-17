@@ -8,5 +8,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Main/SampleScene.unity
     guid: 9fc0d4010bbf28b4594072e72b8655ab
+  - enabled: 1
+    path: Assets/Scenes/IceBossCave.unity
+    guid: b9fa6600b362d014cb5db4c9da6fad87
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0
