@@ -53,6 +53,16 @@ public class EnemyHealth : MonoBehaviour
     {
         currentHealth = maxHealth;
 
+        if (worldDifficultyManager == null)
+        {
+            worldDifficultyManager = FindFirstObjectByType<WorldDifficultyManager>();
+        }
+
+        if (questManager == null && (isMiniBoss || isFinalBoss))
+        {
+            questManager = FindFirstObjectByType<QuestManager>();
+        }
+
         if (healthFillImage != null)
         {
             barCanvas = healthFillImage.GetComponentInParent<Canvas>();

@@ -27,6 +27,12 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private Vector2 centre;
     private Transform chunkRoot;
     private bool ready;
+
+    [Header("Cave Optimisation")]
+    [SerializeField] private GameObject[] outdoorObjects;
+
+    private readonly List<GameObject> suspendedObjects = new List<GameObject>();
+    public bool IsInsideCave { get; private set; }
     public bool WorldReady => ready;
     public Transform NavigationPlayer => player;
     public Vector2 NavigationCentre => centre;
@@ -313,7 +319,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
 
     private void Update()
     {
-        if (!ready || player == null)
+        if (!ready || player == null || IsInsideCave)
         {
             return;
         }
@@ -512,6 +518,49 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             Destroy(tile.terrainData);
             Destroy(tile.gameObject);
         }
+    }
+
+    public void SuspendOutdoorWorld()
+    {
+        if (IsInsideCave)
+            return;
+
+        IsInsideCave = true;
+
+        if (outdoorObjects != null)
+        {
+            foreach (GameObject obj in outdoorObjects)
+            {
+                if (obj != null && obj.activeSelf)
+                {
+                    suspendedObjects.Add(obj);
+                    obj.SetActive(false);
+                }
+            }
+        }
+
+        if (chunkRoot != null)
+            chunkRoot.gameObject.SetActive(false);
+    }
+
+    public void ResumeOutdoorWorld()
+    {
+        if (!IsInsideCave)
+            return;
+
+        if (chunkRoot != null)
+            chunkRoot.gameObject.SetActive(true);
+
+        foreach (GameObject obj in suspendedObjects)
+        {
+            if (obj != null)
+                obj.SetActive(true);
+        }
+
+        suspendedObjects.Clear();
+        IsInsideCave = false;
+
+        Physics.SyncTransforms();
     }
 
     private void OnDestroy()

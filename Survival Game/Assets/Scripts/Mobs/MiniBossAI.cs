@@ -166,12 +166,13 @@ public class MiniBossAI : MonoBehaviour
 
     public void HitPlayer()
     {
+        Debug.Log("Ice Boss attack registered!");
         if (playerTarget == null) return;
 
         float distance = Vector3.Distance(transform.position, playerTarget.position);
         if (distance <= attackRange + 1.0f)
         {
-            PlayerStats stats = playerTarget.GetComponent<PlayerStats>();
+            PlayerStats stats = playerTarget.GetComponentInParent<PlayerStats>();
             if (stats != null)
             {
                 float difficulty = worldDifficultyManager != null ? worldDifficultyManager.worldDifficulty : 1f;

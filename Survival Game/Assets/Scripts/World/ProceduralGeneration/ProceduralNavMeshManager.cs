@@ -52,6 +52,9 @@ public class ProceduralNavMeshManager : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (streamer == null || streamer.IsInsideCave)
+            return;
+
         if (!streamer.WorldReady || streamer.NavigationPlayer == null || Time.unscaledTime < nextCheck)
         {
             return;
