@@ -11,6 +11,9 @@ public class RangedCombat : MonoBehaviour
     public float speed = 4;
     public float attackCooldownTime = 1f;
     private bool attackReady = true;
+    public float maxChargeTime = 2f;
+    private bool isCharging = false;
+    private float chargeTime = 0f;
 
     void Update()
     {
@@ -24,17 +27,31 @@ public class RangedCombat : MonoBehaviour
 
         if (Input.GetMouseButtonDown(0) && attackReady && stats.isRanged)
         {
-            shoot();
+            isCharging = true;
+            chargeTime = 0f;
+        }
+
+        if (Input.GetMouseButton(0) && isCharging)
+        {
+            chargeTime += Time.deltaTime;
+            chargeTime = Mathf.Clamp(chargeTime, 0f, maxChargeTime);
+        }
+
+        if (Input.GetMouseButtonUp(0) && isCharging)
+        {
+            shoot(stats);
+            isCharging = false;
         }
     }
-    void shoot()
+
+    void shoot(WeaponData stats)
     {
         StartCoroutine(attackCooldown(attackCooldownTime));
         GameObject p = Instantiate(projectile, Camera.position, Camera.rotation);
         Projectile projectileScript = p.GetComponent<Projectile>();
-        projectileScript.damage = weaponStats.GetStats(equipment.Equipped).damageMultiplier;
+        projectileScript.damage = stats.damageMultiplier;
         Rigidbody rb = p.GetComponent<Rigidbody>();
-        rb.velocity = Camera.forward * speed;
+        rb.velocity = Camera.forward * speed * Mathf.Max(0.25f, chargeTime/maxChargeTime);
     }
 
     private IEnumerator attackCooldown(float cooldown)

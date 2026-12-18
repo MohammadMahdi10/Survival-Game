@@ -5,12 +5,6 @@ public class Projectile : MonoBehaviour
     private Rigidbody rb;
 
     public float damage;
-    public float velocity;
-
-    public Projectile(float damage)
-    {
-        this.damage = damage;
-    }
 
     void Start()
     {
