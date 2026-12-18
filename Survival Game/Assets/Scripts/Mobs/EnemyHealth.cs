@@ -25,6 +25,12 @@ public class EnemyHealth : MonoBehaviour
     public float maxHealth = 100f;
     private float currentHealth;
 
+    [Header("Difficulty Scaling")]
+    [SerializeField] private bool scaleWithDifficulty;
+
+    private float baseHealth;
+    private float lastDifficulty = 1f;
+
     [Header("Drop")]
     public bool dropsItem;
     public ItemType dropItem;
@@ -51,7 +57,16 @@ public class EnemyHealth : MonoBehaviour
     public float MaxHealth => maxHealth;
     void Start()
     {
+        baseHealth = maxHealth;
         currentHealth = maxHealth;
+
+        if (scaleWithDifficulty)
+        {
+            if (worldDifficultyManager == null)
+                worldDifficultyManager = FindFirstObjectByType<WorldDifficultyManager>();
+
+            ApplyDifficultyScaling();
+        }
 
         if (worldDifficultyManager == null)
         {
@@ -75,9 +90,32 @@ public class EnemyHealth : MonoBehaviour
         UpdateHealthUI();
     }
 
+    private void ApplyDifficultyScaling()
+    {
+        if (!scaleWithDifficulty ||
+            worldDifficultyManager == null ||
+            currentHealth <= 0f)
+            return;
+
+        float difficulty = worldDifficultyManager.worldDifficulty;
+
+        if (Mathf.Approximately(lastDifficulty, difficulty))
+            return;
+
+        float healthPercentage = currentHealth / maxHealth;
+
+        maxHealth = baseHealth * difficulty;
+        currentHealth = maxHealth * healthPercentage;
+
+        lastDifficulty = difficulty;
+
+        UpdateHealthUI();
+    }
+
     void Update()
     {
-        if(barCanvas == null) return;
+        ApplyDifficultyScaling();
+        if (barCanvas == null) return;
 
         bool isDamaged = currentHealth < maxHealth;
         bool inRange = playerTransform == null ||
@@ -102,6 +140,8 @@ public class EnemyHealth : MonoBehaviour
     //using the correct elemental weapon against their weakness.
     public void TakeDamage(float damage, ItemType weaponType = ItemType.BasicSword)
     {
+        if (currentHealth <= 0f) return;
+
         float finalDamage = damage;
 
         if (biomeType == BiomeType.Ice && weaponType == ItemType.FireSword)
@@ -119,6 +159,10 @@ public class EnemyHealth : MonoBehaviour
         if (currentHealth <= 0f)
         {
             Die();
+        }
+        else if (TryGetComponent(out CaveEnemyAI caveEnemy))
+        {
+            caveEnemy.PlayHit();
         }
     }
 
@@ -155,7 +199,14 @@ public class EnemyHealth : MonoBehaviour
             WorldPickup.DropNear(dropItem, transform.position, 0.5f);
         }
 
-        Destroy(gameObject);
+        if (TryGetComponent(out CaveEnemyAI caveEnemy))
+        {
+            caveEnemy.PlayDeath();
+        }
+        else
+        {
+            Destroy(gameObject);
+        }
     }
 
 }

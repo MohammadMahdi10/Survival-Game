@@ -52,4 +52,14 @@ public class SnowCaveExit : MonoBehaviour
             tunnelFogEnd, arenaFogEnd, blend
         );
     }
+
+    public bool IsInsideBossArena(Vector3 position)
+    {
+        if (bossFogZone == null || !bossFogZone.enabled)
+            return false;
+
+        Vector3 closest = bossFogZone.ClosestPoint(position);
+
+        return (closest - position).sqrMagnitude < 0.001f;
+    }
 }
