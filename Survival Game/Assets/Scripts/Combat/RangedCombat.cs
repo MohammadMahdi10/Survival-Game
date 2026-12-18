@@ -49,7 +49,7 @@ public class RangedCombat : MonoBehaviour
         StartCoroutine(attackCooldown(attackCooldownTime));
         GameObject p = Instantiate(projectile, Camera.position, Camera.rotation);
         Projectile projectileScript = p.GetComponent<Projectile>();
-        projectileScript.damage = stats.damageMultiplier;
+        projectileScript.damage = stats.damageMultiplier * Mathf.Max(0.25f, chargeTime/maxChargeTime);
         Rigidbody rb = p.GetComponent<Rigidbody>();
         rb.velocity = Camera.forward * speed * Mathf.Max(0.25f, chargeTime/maxChargeTime);
     }
