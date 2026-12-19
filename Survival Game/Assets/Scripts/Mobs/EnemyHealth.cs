@@ -164,6 +164,10 @@ public class EnemyHealth : MonoBehaviour
         {
             caveEnemy.PlayHit();
         }
+        else if (TryGetComponent(out SwampEnemyAI swampEnemy))
+        {
+            swampEnemy.PlayHit();
+        }
     }
 
     //Handles enemy death, including quest updates and item drops.
@@ -202,6 +206,10 @@ public class EnemyHealth : MonoBehaviour
         if (TryGetComponent(out CaveEnemyAI caveEnemy))
         {
             caveEnemy.PlayDeath();
+        }
+        else if (TryGetComponent(out SwampEnemyAI swampEnemy))
+        {
+            swampEnemy.PlayDeath();
         }
         else
         {

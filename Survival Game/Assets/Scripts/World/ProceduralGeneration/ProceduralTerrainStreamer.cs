@@ -47,6 +47,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private readonly Dictionary<Vector2Int, GameObject> scenery = new Dictionary<Vector2Int, GameObject>();
     private readonly HashSet<Vector2Int> decorated = new HashSet<Vector2Int>();
     private Vector2Int caveKey;
+    private Vector2Int swampTreeKey;
     private CharacterController controller;
     private Rigidbody playerBody;
     private float oldFogStart;
@@ -125,6 +126,11 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         Vector2Int shipKey = Key(ship.position);
         Vector2Int playerKey = Key(start);
         caveKey = Key(cave);
+
+        if (generator.PlanSwampTree(playableRadius, ship.position))
+        {
+            swampTreeKey = Key(generator.SwampTreePosition);
+        }
 
         oldFogStart = RenderSettings.fogStartDistance;
         oldFogEnd = RenderSettings.fogEndDistance;
@@ -278,7 +284,15 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         tile.allowAutoConnect = false;
         tile.materialTemplate = source.materialTemplate;
         generator.FillTerrainTile(tile);
+
+        if (generator.SwampTreePlanned && key == swampTreeKey)
+        {
+            tile.Flush();
+            generator.SpawnSwampTree(tile);
+        }
+
         generator.Water.PopulateTile(tile, centre, playableRadius);
+
         if (key == caveKey)
         {
             generator.SnowCave.ShowStreamedEntrance(tile);

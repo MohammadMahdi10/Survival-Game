@@ -19,6 +19,7 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
     public bool PreparePlaySeed(int selectedSeed)
     {
+        swampTreePlanned = false;
         seed = selectedSeed;
         samplingReady = false;
         return InitialiseWorldSampling();
@@ -58,6 +59,17 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
     [Header("Mountain Terrain Layers")]
     public TerrainLayer rockLayer;
+
+    [Header("Swamp Boss Tree")]
+    [SerializeField] private GameObject swampBossTreePrefab;
+    [SerializeField] private float swampTreeClearingRadius = 20f;
+    [SerializeField] private float swampTreeBlendWidth = 25f;
+
+    private Vector3 swampTreePosition;
+    private bool swampTreePlanned;
+
+    public Vector3 SwampTreePosition => swampTreePosition;
+    public bool SwampTreePlanned => swampTreePlanned;
 
     private enum Biome
     {
@@ -566,6 +578,32 @@ public class ProceduralBiomeGenerator : MonoBehaviour
         float localHeight = Mathf.Lerp(
             kingdomHeight, height, Mathf.SmoothStep(0f, 1f, blend)
         );
+
+        if (swampTreePlanned)
+        {
+            float dx = x - swampTreePosition.x;
+            float dz = z - swampTreePosition.z;
+
+            float treeDistance = Mathf.Sqrt(dx * dx + dz * dz);
+
+            float outerRadius = swampTreeClearingRadius
+                + swampTreeBlendWidth;
+
+            if (treeDistance < outerRadius)
+            {
+                float blendTree = Mathf.InverseLerp(
+                    swampTreeClearingRadius,
+                    outerRadius,
+                    treeDistance);
+
+                blendTree = Mathf.SmoothStep(0f, 1f, blendTree);
+
+                localHeight = Mathf.Lerp(
+                    swampTreePosition.y - terrainBaseY,
+                    localHeight,
+                    blendTree);
+            }
+        }
 
         return Mathf.Clamp(localHeight, 0f, tileExtent.y);
     }
@@ -1303,5 +1341,180 @@ public class ProceduralBiomeGenerator : MonoBehaviour
         float distance = Vector2.Distance(new Vector2(x, z), plainsCliffCentre);
 
         return distance < mountainRadius;
+    }
+
+    public bool PlanSwampTree(float playableRadius, Vector3 ship)
+    {
+        swampTreePlanned = false;
+
+        if (swampBossTreePrefab == null)
+        {
+            Debug.LogError("Swamp Boss Tree prefab is missing.", this);
+            return false;
+        }
+
+        System.Random random = new System.Random(seed ^ 482713);
+
+        float minDistance = kingdomRadius + kingdomBlendWidth + 400f;
+        float maxDistance = playableRadius - 200f;
+
+        if (maxDistance <= minDistance)
+            return false;
+
+        for (int i = 0; i < 2000; i++)
+        {
+            float angle = (float)random.NextDouble() * Mathf.PI * 2f;
+
+            float distance = Mathf.Lerp(
+                minDistance,
+                maxDistance,
+                (float)random.NextDouble());
+
+            float x = worldCentre.x + Mathf.Cos(angle) * distance;
+            float z = worldCentre.y + Mathf.Sin(angle) * distance;
+
+            if (!IsDeepInsideSwamp(x, z))
+                continue;
+
+            float height = SampleWorldHeight(x, z);
+
+            if (float.IsNaN(height) || height < SwampWaterLevel + 1.5f)
+                continue;
+
+            Vector2 point = new Vector2(x, z);
+
+            float chunkSize = 250f;
+
+            float localX = Mathf.Repeat(x - worldCentre.x, chunkSize);
+            float localZ = Mathf.Repeat(z - worldCentre.y, chunkSize);
+
+            if (localX < 15f || localX > chunkSize - 15f ||
+                localZ < 15f || localZ > chunkSize - 15f)
+                continue;
+
+            if (Vector2.Distance(point, new Vector2(ship.x, ship.z)) < 250f)
+                continue;
+
+            bool suitable = true;
+
+            for (int j = 0; j < 12; j++)
+            {
+                float a = j * Mathf.PI * 2f / 12f;
+
+                float sx = x + Mathf.Cos(a) * swampTreeClearingRadius;
+                float sz = z + Mathf.Sin(a) * swampTreeClearingRadius;
+
+                float nearbyHeight = SampleWorldHeight(sx, sz);
+
+                if (float.IsNaN(nearbyHeight) ||
+                    nearbyHeight < SwampWaterLevel + 0.5f ||
+                    Mathf.Abs(nearbyHeight - height) > 4f)
+                {
+                    suitable = false;
+                    break;
+                }
+            }
+
+            if (!suitable)
+                continue;
+
+            swampTreePosition = new Vector3(x, height, z);
+            swampTreePlanned = true;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool InsideSwampTreeClearing(Vector2 point)
+    {
+        if (!swampTreePlanned)
+            return false;
+
+        Vector2 tree = new Vector2(
+            swampTreePosition.x,
+            swampTreePosition.z);
+
+        return (point - tree).sqrMagnitude <
+            swampTreeClearingRadius * swampTreeClearingRadius;
+    }
+
+    public void SpawnSwampTree(Terrain tile)
+    {
+        if (!swampTreePlanned || swampBossTreePrefab == null)
+            return;
+
+        TerrainData data = tile.terrainData;
+        Vector3 origin = tile.transform.position;
+        Vector3 position = swampTreePosition;
+
+        float highestGround = float.NegativeInfinity;
+
+        for (int x = -8; x <= 8; x++)
+        {
+            for (int z = -8; z <= 8; z++)
+            {
+                float u = (position.x + x - origin.x) / data.size.x;
+                float v = (position.z + z - origin.z) / data.size.z;
+
+                if (u < 0f || u > 1f || v < 0f || v > 1f)
+                    continue;
+
+                float height = data.GetInterpolatedHeight(u, v)
+                    + origin.y;
+
+                highestGround = Mathf.Max(highestGround, height);
+            }
+        }
+
+        if (float.IsNegativeInfinity(highestGround))
+        {
+            Debug.LogError("Swamp tree is outside its assigned chunk.", tile);
+            return;
+        }
+
+        position.y = highestGround + 0.1f;
+
+        GameObject tree = Instantiate(
+            swampBossTreePrefab,
+            position,
+            swampBossTreePrefab.transform.localRotation);
+
+        tree.transform.SetParent(tile.transform, true);
+        tree.name = "GeneratedSwampBossTree";
+
+        GetBiomeBlend(
+            tree.transform.position.x,
+            tree.transform.position.z,
+            out float snow,
+            out float plains,
+            out float desert,
+            out float swamp);
+    }
+
+    private bool IsDeepInsideSwamp(float x, float z)
+    {
+        for (int dx = -150; dx <= 150; dx += 25)
+        {
+            for (int dz = -150; dz <= 150; dz += 25)
+            {
+                if (dx * dx + dz * dz > 150 * 150)
+                    continue;
+
+                GetBiomeBlend(
+                    x + dx,
+                    z + dz,
+                    out float snow,
+                    out float plains,
+                    out float desert,
+                    out float swamp);
+
+                if (swamp < 0.98f)
+                    return false;
+            }
+        }
+
+        return true;
     }
 }

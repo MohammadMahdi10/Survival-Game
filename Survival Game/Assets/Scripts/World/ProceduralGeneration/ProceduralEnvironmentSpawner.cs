@@ -1432,7 +1432,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
             if (Vector2.Distance(p, crashCentre) < crashClearance
                 || Vector2.Distance(p, landing) < 5f
                 || Vector2.Distance(p, biomeGenerator.WorldCentre) > runtimeRadius
-                || biomeGenerator.SnowCave.InApproach(p))
+                || biomeGenerator.SnowCave.InApproach(p)
+                || biomeGenerator.InsideSwampTreeClearing(p))
             {
                 item.gameObject.SetActive(false);
                 Destroy(item.gameObject);
