@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// Manages the player's equipped item.
 /// Allows items to be equipped from an inventory and returns
@@ -62,5 +63,30 @@ public class EquipmentManager : MonoBehaviour
         Vector3 center = player.position + player.forward * 1.5f;
         WorldPickup.DropNear(type, center, 0.7f);
         Debug.Log(type + " didn't fit in the backpack, so it was dropped on the ground");
+    }
+
+    private void Update()
+    {
+        if (Keyboard.current != null &&
+            Keyboard.current.f8Key.wasPressedThisFrame)
+        {
+            GiveFireSword();
+        }
+    }
+
+    private void GiveFireSword()
+    {
+        if (IsEquipped(ItemType.FireSword))
+            return;
+
+        if (HasEquipped)
+            ReturnToBackpack(Equipped);
+
+        Equipped = ItemType.FireSword;
+        HasEquipped = true;
+
+        Changed?.Invoke();
+
+        Debug.Log("Fire Sword equipped!");
     }
 }
