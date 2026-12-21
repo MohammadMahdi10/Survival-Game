@@ -31,6 +31,16 @@ public class HeldItemView : MonoBehaviour
     [SerializeField] private EquipmentManager equipment;
     [SerializeField] private List<ItemModel> models = new();
 
+    [Header("Empty hand (shown when nothing is equipped)")]
+    [Tooltip("Where the shoulder sits in front of the camera, in metres (x right, y up, z forward).")]
+    [SerializeField] private Vector3 armOffset = new Vector3(0.5f, -0.45f, 0.45f);
+    [Tooltip("Which way the arm points, as camera-space angles (negative X raises the fist).")]
+    [SerializeField] private Vector3 armAngles = new Vector3(-40f, 0f, -10f);
+    [SerializeField] private float armLength = 0.42f;
+    [SerializeField] private float armThickness = 0.11f;
+    [SerializeField] private Color skinColour = new Color(0.87f, 0.67f, 0.52f);
+    [SerializeField] private Color sleeveColour = new Color(0.20f, 0.45f, 0.52f);
+
     // Swing keyframes, written in camera space: x right, y up, z forward.
     // A positive X rotation tips the item forward and down, like a slash.
     private static readonly Vector3 AnticipationPos = new Vector3(0.03f, 0.05f, -0.06f);
@@ -38,11 +48,19 @@ public class HeldItemView : MonoBehaviour
     private static readonly Vector3 SlashPos = new Vector3(-0.06f, -0.09f, 0.14f);
     private static readonly Vector3 SlashRot = new Vector3(50f, -28f, -22f);
 
+    // The empty hand throws a short jab instead of a slash.
+    private static readonly Vector3 JabWindUpPos = new Vector3(0.03f, 0.03f, -0.10f);
+    private static readonly Vector3 JabWindUpRot = new Vector3(-12f, 6f, 10f);
+    private static readonly Vector3 JabPos = new Vector3(-0.04f, -0.02f, 0.20f);
+    private static readonly Vector3 JabRot = new Vector3(18f, -14f, -8f);
+
     private const float AnticipationTime = 0.09f;
     private const float SlashTime = 0.10f;
     private const float RecoverTime = 0.28f;
 
     private GameObject current;
+    private Transform handRoot;        // the bare arm, when nothing is equipped
+    private bool handInCamera;         // the arm is placed straight in front of the camera, in metres
     private Transform pivot;           // everything moves this; the model sits inside it
     private Camera cam;
 
@@ -72,7 +90,7 @@ public class HeldItemView : MonoBehaviour
 
     private void StartSwing()
     {
-        if (current == null) return;
+        if (current == null && handRoot == null) return;
         swingTime = 0f;
     }
 
@@ -83,9 +101,15 @@ public class HeldItemView : MonoBehaviour
         if (pivot != null) Destroy(pivot.gameObject);
         pivot = null;
         current = null;
+        handRoot = null;
+        handInCamera = false;
         swingTime = -1f;
 
-        if (!equipment.HasEquipped) return;
+        if (!equipment.HasEquipped)
+        {
+            BuildHand();
+            return;
+        }
 
         ItemModel model = FindModel(equipment.Equipped);
         if (model == null)
@@ -96,9 +120,7 @@ public class HeldItemView : MonoBehaviour
             return;
         }
 
-        var pivotGo = new GameObject("SwingPivot");
-        pivot = pivotGo.transform;
-        pivot.SetParent(transform, false);
+        CreatePivot();
 
         current = Instantiate(model.prefab, pivot, false);
         current.transform.localPosition = model.positionOffset;
@@ -115,6 +137,58 @@ public class HeldItemView : MonoBehaviour
         equipRise = new Spring(1f);
     }
 
+    private void CreatePivot()
+    {
+        var pivotGo = new GameObject("SwingPivot");
+        pivot = pivotGo.transform;
+        pivot.SetParent(transform, false);
+    }
+
+    /// A blocky bare arm, in the style of Minecraft's empty hand. The pivot sits at the
+    /// shoulder so swings rotate the whole arm naturally.
+    private void BuildHand()
+    {
+        CreatePivot();
+
+        // The arm hangs straight off the camera, so its position is in plain metres
+        // and does not depend on where (or how scaled) the hand anchor is.
+        if (cam == null) cam = GetComponentInParent<Camera>();
+        if (cam == null) cam = Camera.main;
+        if (cam != null)
+        {
+            pivot.SetParent(cam.transform, false);
+            handInCamera = true;
+        }
+
+        var rootGo = new GameObject("Hand");
+        handRoot = rootGo.transform;
+        handRoot.SetParent(pivot, false);
+
+        float t = armThickness;
+        AddArmPart("Sleeve", new Vector3(t * 1.18f, t * 1.18f, armLength * 0.5f), armLength * 0.25f, sleeveColour);
+        AddArmPart("Fist", new Vector3(t, t, armLength * 0.5f), armLength * 0.75f, skinColour);
+
+        // Rises into view like a newly equipped item.
+        equipRise = new Spring(1f);
+    }
+
+    private void AddArmPart(string partName, Vector3 size, float zCentre, Color colour)
+    {
+        var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        cube.name = partName;
+        Destroy(cube.GetComponent<Collider>());
+        cube.transform.SetParent(handRoot, false);
+        cube.transform.localPosition = new Vector3(0f, 0f, zCentre);
+        cube.transform.localScale = size;
+
+        var renderer = cube.GetComponent<Renderer>();
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var block = new MaterialPropertyBlock();
+        block.SetColor("_BaseColor", colour);   // URP
+        block.SetColor("_Color", colour);       // built-in
+        renderer.SetPropertyBlock(block);
+    }
+
     private void Update()
     {
         if (pivot == null) return;
@@ -124,7 +198,7 @@ public class HeldItemView : MonoBehaviour
         if (cam == null) cam = GetComponentInParent<Camera>();
         if (cam == null) cam = Camera.main;
 
-        Vector3 pos = Vector3.zero;     // camera-space offsets
+        Vector3 pos = handRoot != null ? armOffset : Vector3.zero;     // camera-space offsets
         Vector3 euler = Vector3.zero;
 
         AddEquip(dt, ref pos, ref euler);
@@ -135,13 +209,17 @@ public class HeldItemView : MonoBehaviour
         // The anchor may be rotated relative to the camera, so convert the camera-space
         // movement into the anchor's own space.
         Quaternion toLocal = Quaternion.identity;
-        if (cam != null)
+        if (cam != null && !handInCamera)
             toLocal = Quaternion.Inverse(Quaternion.Inverse(cam.transform.rotation) * transform.rotation);
 
         Quaternion cameraSpaceRotation = Quaternion.Euler(euler);
         Quaternion anchorFromCamera = Quaternion.Inverse(toLocal);
         pivot.localPosition = toLocal * pos;
         pivot.localRotation = toLocal * cameraSpaceRotation * anchorFromCamera;
+
+        // The arm's own aim, also converted from camera space.
+        if (handRoot != null)
+            handRoot.localRotation = toLocal * Quaternion.Euler(armAngles);
     }
 
     // ---------- Motion layers ----------
@@ -161,23 +239,29 @@ public class HeldItemView : MonoBehaviour
         float t = swingTime;
         Vector3 p, r;
 
+        bool bare = handRoot != null;
+        Vector3 windUpPos = bare ? JabWindUpPos : AnticipationPos;
+        Vector3 windUpRot = bare ? JabWindUpRot : AnticipationRot;
+        Vector3 strikePos = bare ? JabPos : SlashPos;
+        Vector3 strikeRot = bare ? JabRot : SlashRot;
+
         if (t < AnticipationTime)
         {
             float k = Ease.OutQuad(t / AnticipationTime);
-            p = Vector3.Lerp(Vector3.zero, AnticipationPos, k);
-            r = Vector3.Lerp(Vector3.zero, AnticipationRot, k);
+            p = Vector3.Lerp(Vector3.zero, windUpPos, k);
+            r = Vector3.Lerp(Vector3.zero, windUpRot, k);
         }
         else if (t < AnticipationTime + SlashTime)
         {
             float k = Ease.OutCubic((t - AnticipationTime) / SlashTime);
-            p = Vector3.Lerp(AnticipationPos, SlashPos, k);
-            r = Vector3.Lerp(AnticipationRot, SlashRot, k);
+            p = Vector3.Lerp(windUpPos, strikePos, k);
+            r = Vector3.Lerp(windUpRot, strikeRot, k);
         }
         else if (t < AnticipationTime + SlashTime + RecoverTime)
         {
             float k = Ease.InOutCubic((t - AnticipationTime - SlashTime) / RecoverTime);
-            p = Vector3.Lerp(SlashPos, Vector3.zero, k);
-            r = Vector3.Lerp(SlashRot, Vector3.zero, k);
+            p = Vector3.Lerp(strikePos, Vector3.zero, k);
+            r = Vector3.Lerp(strikeRot, Vector3.zero, k);
         }
         else
         {
