@@ -5,8 +5,13 @@ using UnityEngine;
 /// It polls a few times a second instead of every frame, which is cheap and
 /// still feels instant. Because it keeps polling, an item left on the ground
 /// while the inventory was full is collected as soon as a slot frees up.
+/// Collected items fly into the player before disappearing.
 public class AutoPickup : MonoBehaviour
 {
+    /// Shared with WorldPickup so items can drift toward the player when they are near.
+    public static Transform PlayerTransform { get; private set; }
+    public static GridInventory Inventory { get; private set; }
+
     [SerializeField] private GridInventory inventory;
     [SerializeField] private Transform player;
     [SerializeField] private float pickupRadius = 2f;
@@ -16,6 +21,18 @@ public class AutoPickup : MonoBehaviour
     private float nextCheck;
     private float nextFullMessage;
 
+    private void Awake()
+    {
+        PlayerTransform = player;
+        Inventory = inventory;
+    }
+
+    private void OnDestroy()
+    {
+        if (PlayerTransform == player) PlayerTransform = null;
+        if (Inventory == inventory) Inventory = null;
+    }
+
     private void Update()
     {
         if (Time.time < nextCheck) return;
@@ -24,7 +41,7 @@ public class AutoPickup : MonoBehaviour
         var picked = new Dictionary<ItemType, int>();
         bool couldNotFit = false;
 
-        // Iterate over a copy because destroyed pickups remove themselves from the list.
+        // Iterate over a copy because collected pickups remove themselves from the list.
         foreach (var pickup in new List<WorldPickup>(WorldPickup.All))
         {
             if (!pickup.IsCollectable) continue;
@@ -38,7 +55,7 @@ public class AutoPickup : MonoBehaviour
             {
                 picked.TryGetValue(pickup.type, out int n);
                 picked[pickup.type] = n + 1;
-                Destroy(pickup.gameObject);
+                pickup.Collect(player);
             }
             else couldNotFit = true;
         }
@@ -46,20 +63,15 @@ public class AutoPickup : MonoBehaviour
         ShowFeedback(picked, couldNotFit);
     }
 
-    /// One combined message per check so several pickups don't flicker the prompt.
+    /// One toast per item type, plus a warning if something did not fit.
     /// The "full" warning has a cooldown, because while the player stands next to an
     /// item that doesn't fit it would otherwise be re-triggered every 0.2 seconds.
     private void ShowFeedback(Dictionary<ItemType, int> picked, bool couldNotFit)
     {
         var lines = new List<string>();
 
-        if (picked.Count > 0)
-        {
-            var parts = new List<string>();
-            foreach (var entry in picked)
-                parts.Add(entry.Value + "x " + ItemInfo.GetName(entry.Key));
-            lines.Add("Picked up " + string.Join(", ", parts));
-        }
+        foreach (var entry in picked)
+            lines.Add("+" + entry.Value + "  " + ItemInfo.GetName(entry.Key));
 
         if (couldNotFit && Time.time >= nextFullMessage)
         {

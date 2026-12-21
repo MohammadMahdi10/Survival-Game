@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// Shows the equipped item's model in the player's first-person view,
 /// because playtesters couldn't tell whether equipping had worked.
 /// Models are assigned per item in the Inspector, and the script listens
 /// to EquipmentManager so equipment logic doesn't depend on visuals.
+///
+/// The held item also moves: it rises into view when equipped, bobs as the player
+/// walks, lags behind the mouse a little, and swings when the player attacks or
+/// hits a resource (announced through SwingEvents).
 public class HeldItemView : MonoBehaviour
 {
     /// Pairs an item with the model shown when it is equipped, plus how to
@@ -26,12 +31,35 @@ public class HeldItemView : MonoBehaviour
     [SerializeField] private EquipmentManager equipment;
     [SerializeField] private List<ItemModel> models = new();
 
+    // Swing keyframes, written in camera space: x right, y up, z forward.
+    // A positive X rotation tips the item forward and down, like a slash.
+    private static readonly Vector3 AnticipationPos = new Vector3(0.03f, 0.05f, -0.06f);
+    private static readonly Vector3 AnticipationRot = new Vector3(-32f, 12f, 18f);
+    private static readonly Vector3 SlashPos = new Vector3(-0.06f, -0.09f, 0.14f);
+    private static readonly Vector3 SlashRot = new Vector3(50f, -28f, -22f);
+
+    private const float AnticipationTime = 0.09f;
+    private const float SlashTime = 0.10f;
+    private const float RecoverTime = 0.28f;
+
     private GameObject current;
+    private Transform pivot;           // everything moves this; the model sits inside it
+    private Camera cam;
+
+    private float swingTime = -1f;     // negative = not swinging
+    private Spring equipRise = new Spring(0f);
+    private Spring swayYaw = new Spring(0f);
+    private Spring swayPitch = new Spring(0f);
+    private float walkBlend;
+    private float bobPhase;
+    private Vector3 lastCamPosition;
+    private bool hasLastCamPosition;
 
     /// Listens for equipment changes and shows the current item straight away.
     private void OnEnable()
     {
         equipment.Changed += Refresh;
+        SwingEvents.Swung += StartSwing;
         Refresh();
     }
 
@@ -39,14 +67,23 @@ public class HeldItemView : MonoBehaviour
     private void OnDisable()
     {
         equipment.Changed -= Refresh;
+        SwingEvents.Swung -= StartSwing;
+    }
+
+    private void StartSwing()
+    {
+        if (current == null) return;
+        swingTime = 0f;
     }
 
     /// Replaces whatever is in the hand with the newly equipped item's model,
     /// or leaves the hand empty when nothing is equipped.
     private void Refresh()
     {
-        if (current != null) Destroy(current);
+        if (pivot != null) Destroy(pivot.gameObject);
+        pivot = null;
         current = null;
+        swingTime = -1f;
 
         if (!equipment.HasEquipped) return;
 
@@ -59,7 +96,11 @@ public class HeldItemView : MonoBehaviour
             return;
         }
 
-        current = Instantiate(model.prefab, transform, false);
+        var pivotGo = new GameObject("SwingPivot");
+        pivot = pivotGo.transform;
+        pivot.SetParent(transform, false);
+
+        current = Instantiate(model.prefab, pivot, false);
         current.transform.localPosition = model.positionOffset;
         current.transform.localRotation = Quaternion.Euler(model.rotation);
         FitToSize(current, model.size);
@@ -69,7 +110,132 @@ public class HeldItemView : MonoBehaviour
         // fired from the camera.
         foreach (var c in current.GetComponentsInChildren<Collider>())
             Destroy(c);
+
+        // New items rise into view from below.
+        equipRise = new Spring(1f);
     }
+
+    private void Update()
+    {
+        if (pivot == null) return;
+
+        float dt = Time.deltaTime;
+        if (dt <= 0f) return;
+        if (cam == null) cam = GetComponentInParent<Camera>();
+        if (cam == null) cam = Camera.main;
+
+        Vector3 pos = Vector3.zero;     // camera-space offsets
+        Vector3 euler = Vector3.zero;
+
+        AddEquip(dt, ref pos, ref euler);
+        AddSwing(dt, ref pos, ref euler);
+        AddWalkBob(dt, ref pos);
+        AddSway(dt, ref euler);
+
+        // The anchor may be rotated relative to the camera, so convert the camera-space
+        // movement into the anchor's own space.
+        Quaternion toLocal = Quaternion.identity;
+        if (cam != null)
+            toLocal = Quaternion.Inverse(Quaternion.Inverse(cam.transform.rotation) * transform.rotation);
+
+        Quaternion cameraSpaceRotation = Quaternion.Euler(euler);
+        Quaternion anchorFromCamera = Quaternion.Inverse(toLocal);
+        pivot.localPosition = toLocal * pos;
+        pivot.localRotation = toLocal * cameraSpaceRotation * anchorFromCamera;
+    }
+
+    // ---------- Motion layers ----------
+
+    private void AddEquip(float dt, ref Vector3 pos, ref Vector3 euler)
+    {
+        equipRise.Step(0f, dt, 11f, 0.62f);
+        pos.y -= 0.32f * equipRise.value;
+        euler.x += 28f * equipRise.value;
+    }
+
+    private void AddSwing(float dt, ref Vector3 pos, ref Vector3 euler)
+    {
+        if (swingTime < 0f) return;
+        swingTime += dt;
+
+        float t = swingTime;
+        Vector3 p, r;
+
+        if (t < AnticipationTime)
+        {
+            float k = Ease.OutQuad(t / AnticipationTime);
+            p = Vector3.Lerp(Vector3.zero, AnticipationPos, k);
+            r = Vector3.Lerp(Vector3.zero, AnticipationRot, k);
+        }
+        else if (t < AnticipationTime + SlashTime)
+        {
+            float k = Ease.OutCubic((t - AnticipationTime) / SlashTime);
+            p = Vector3.Lerp(AnticipationPos, SlashPos, k);
+            r = Vector3.Lerp(AnticipationRot, SlashRot, k);
+        }
+        else if (t < AnticipationTime + SlashTime + RecoverTime)
+        {
+            float k = Ease.InOutCubic((t - AnticipationTime - SlashTime) / RecoverTime);
+            p = Vector3.Lerp(SlashPos, Vector3.zero, k);
+            r = Vector3.Lerp(SlashRot, Vector3.zero, k);
+        }
+        else
+        {
+            swingTime = -1f;
+            return;
+        }
+
+        pos += p;
+        euler += r;
+    }
+
+    /// Small up-and-side bob that follows how fast the player is walking.
+    private void AddWalkBob(float dt, ref Vector3 pos)
+    {
+        if (cam == null) return;
+
+        Vector3 now = cam.transform.position;
+        float speed = 0f;
+        if (hasLastCamPosition)
+        {
+            Vector3 delta = now - lastCamPosition;
+            delta.y = 0f;
+            speed = delta.magnitude / dt;
+            if (speed > 25f) speed = 0f;   // a teleport or a world shift, not walking
+        }
+        lastCamPosition = now;
+        hasLastCamPosition = true;
+
+        float target = Mathf.Clamp01(speed / 5f);
+        walkBlend = Mathf.MoveTowards(walkBlend, target, dt * 4f);
+        bobPhase += dt * Mathf.Lerp(0f, 11f, walkBlend);
+
+        pos.x += Mathf.Cos(bobPhase * 0.5f) * 0.008f * walkBlend;
+        pos.y += Mathf.Abs(Mathf.Sin(bobPhase * 0.5f)) * 0.014f * walkBlend - 0.004f * walkBlend;
+    }
+
+    /// The item trails behind mouse movement and swings back into place.
+    private void AddSway(float dt, ref Vector3 euler)
+    {
+        float yawTarget = 0f;
+        float pitchTarget = 0f;
+
+        var mouse = Mouse.current;
+        if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+        {
+            Vector2 delta = mouse.delta.ReadValue();
+            yawTarget = Mathf.Clamp(-delta.x * 0.12f, -6f, 6f);
+            pitchTarget = Mathf.Clamp(delta.y * 0.12f, -5f, 5f);
+        }
+
+        swayYaw.Step(yawTarget, dt, 9f, 0.7f);
+        swayPitch.Step(pitchTarget, dt, 9f, 0.7f);
+
+        euler.y += swayYaw.value;
+        euler.x += swayPitch.value;
+    }
+
+    // ---------- Fitting ----------
 
     /// Scales a model so its longest side matches the target size.
     /// This makes any imported model fit the hand without hand-tuning its

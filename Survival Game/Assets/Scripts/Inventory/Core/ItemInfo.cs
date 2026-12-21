@@ -49,6 +49,24 @@ public static class ItemInfo
             ? 1
             : 64;
 
+    /// Short category label for the inspect popup.
+    public static string GetCategory(ItemType item)
+    {
+        switch (item)
+        {
+            case ItemType.BasicSword:
+            case ItemType.FireSword: return "Weapon";
+            case ItemType.WaterBucket: return "Tool";
+            case ItemType.SpecialItem:
+            case ItemType.RepairComponent: return "Quest item";
+            case ItemType.Mutton: return "Food";
+            default: return "Material";
+        }
+    }
+
+    /// The icon drawn for the item in every slot and on the ground.
+    public static Sprite GetIcon(ItemType item) => ItemIcons.Get(item);
+
     public static string GetName(ItemType item)
         => names.TryGetValue(item, out var n) ? n : item.ToString();
 

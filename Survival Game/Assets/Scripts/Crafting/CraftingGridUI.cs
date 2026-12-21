@@ -1,9 +1,14 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 /// Draws the crafting grid and output slot, and the preview text. Players
 /// have to discover recipes by experimenting, so the preview shows what a
 /// combination makes and its stats before they commit to crafting.
+///
+/// The grid sits on its own glass card at the top of the page, with an arrow
+/// pointing at a larger output slot. The output slot pulses gold while a valid,
+/// discovered recipe is in the grid.
 public class CraftingGridUI : MonoBehaviour
 {
     [SerializeField] private CraftingGrid grid;
@@ -14,10 +19,11 @@ public class CraftingGridUI : MonoBehaviour
     [SerializeField] private float slotSize = 90f;
     [SerializeField] private float spacing = 8f;
     [SerializeField] private float outputGap = 120f;
-    [Range(0f, 1f)] [SerializeField] private float verticalPosition = 0.75f;
+    [Range(0f, 1f)] [SerializeField] private float verticalPosition = 0.72f; // kept for old scenes; the card now docks to the top
 
     private InventorySlotUI[] gridSlots;
     private InventorySlotUI outputSlot;
+    private Image[] arrowParts;
     private bool quitting;
 
     private void Awake() => Build();
@@ -28,6 +34,10 @@ public class CraftingGridUI : MonoBehaviour
     {
         grid.Changed += Refresh;
         Refresh();
+
+        for (int i = 0; i < gridSlots.Length; i++)
+            gridSlots[i].PlayIntro(0.025f * ((i % CraftingGrid.Size) + (i / CraftingGrid.Size)));
+        outputSlot.PlayIntro(0.18f);
     }
 
     /// Items left in the grid when the page closes go back to the inventory,
@@ -46,15 +56,24 @@ public class CraftingGridUI : MonoBehaviour
     {
         float step = slotSize + spacing;
         int size = CraftingGrid.Size;
+        float gridSize = size * step - spacing;
+        float outputSize = slotSize * 1.25f;
+        float contentW = gridSize + outputGap + outputSize;
+        float contentH = gridSize;
 
-        var root = new GameObject("CraftingArea", typeof(RectTransform));
-        root.transform.SetParent(transform, false);
-        var area = (RectTransform)root.transform;
-        area.anchorMin = area.anchorMax = new Vector2(0.5f, verticalPosition);
-        area.pivot = new Vector2(0.5f, 0.5f);
-        area.anchoredPosition = Vector2.zero;
-        area.sizeDelta = new Vector2(size * step - spacing + outputGap + slotSize, size * step - spacing);
-        cursorStack.AddSafeArea(area);
+        const float padSide = 36f, padTop = 64f, padBottom = 76f;
+        var card = UITheme.MakeCard(transform, "CraftingCard", contentW + padSide * 2f,
+                                    contentH + padTop + padBottom, "Crafting");
+        UITheme.Anchor(card, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                       new Vector2(0f, -18f), card.sizeDelta);
+        card.SetAsFirstSibling();
+        cursorStack.AddSafeArea(card);
+
+        var areaGo = new GameObject("CraftingArea", typeof(RectTransform));
+        areaGo.transform.SetParent(card, false);
+        var area = (RectTransform)areaGo.transform;
+        UITheme.Anchor(area, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                       new Vector2(0f, (padBottom - padTop) * 0.5f), new Vector2(contentW, contentH));
 
         gridSlots = new InventorySlotUI[size * size];
         for (int i = 0; i < gridSlots.Length; i++)
@@ -75,8 +94,10 @@ public class CraftingGridUI : MonoBehaviour
             gridSlots[i] = slot;
         }
 
-        // The output sits level with the middle row. Clicking it crafts.
-        outputSlot = InventorySlotUI.Create(area, slotSize, -2, true);
+        BuildArrow(area, gridSize + outputGap * 0.5f, -contentH * 0.5f);
+
+        // The output sits level with the middle row, and is a little larger. Clicking it crafts.
+        outputSlot = InventorySlotUI.Create(area, outputSize, -2, true);
         outputSlot.OnClick = (_, right) =>
         {
             if (right && cursorStack.Held.IsEmpty)
@@ -84,10 +105,56 @@ public class CraftingGridUI : MonoBehaviour
                 ItemInspectPopup.Show(grid.Output, (RectTransform)outputSlot.transform);
                 return;
             }
-            cursorStack.SetHeld(grid.TakeOutput(cursorStack.Held));
+
+            ItemStack before = cursorStack.Held;
+            ItemStack after = grid.TakeOutput(before);
+            cursorStack.SetHeld(after);
+            if (after.count != before.count || after.type != before.type) outputSlot.Punch();
         };
         ((RectTransform)outputSlot.transform).anchoredPosition =
-            new Vector2(size * step - spacing + outputGap, -step);
+            new Vector2(gridSize + outputGap, -(contentH - outputSize) * 0.5f);
+
+        StylePreview(card, contentW, padBottom);
+    }
+
+    /// A simple right-pointing arrow made of rounded bars.
+    private void BuildArrow(RectTransform parent, float centreX, float centreY)
+    {
+        Sprite bar = UITheme.Rounded(4);
+        Color colour = new Color(UITheme.TextMuted.r, UITheme.TextMuted.g, UITheme.TextMuted.b, 0.55f);
+
+        var shaft = UITheme.MakeImage(parent, "ArrowShaft", bar, colour);
+        UITheme.Anchor(shaft.rectTransform, new Vector2(0f, 1f), new Vector2(0.5f, 0.5f),
+                       new Vector2(centreX - 6f, centreY), new Vector2(48f, 9f));
+
+        var upper = UITheme.MakeImage(parent, "ArrowUpper", bar, colour);
+        UITheme.Anchor(upper.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 0.5f),
+                       new Vector2(centreX + 20f, centreY), new Vector2(24f, 9f));
+        upper.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -40f);
+
+        var lower = UITheme.MakeImage(parent, "ArrowLower", bar, colour);
+        UITheme.Anchor(lower.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 0.5f),
+                       new Vector2(centreX + 20f, centreY), new Vector2(24f, 9f));
+        lower.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 40f);
+
+        arrowParts = new[] { shaft, upper, lower };
+    }
+
+    /// The preview moves into the card's footer.
+    private void StylePreview(RectTransform card, float width, float padBottom)
+    {
+        if (previewText == null) return;
+
+        previewText.rectTransform.SetParent(card, false);
+        UITheme.Anchor(previewText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f),
+                       new Vector2(0f, padBottom * 0.5f), new Vector2(width + 40f, 48f));
+        previewText.alignment = TextAlignmentOptions.Center;
+        previewText.fontStyle = FontStyles.Normal;
+        previewText.enableAutoSizing = true;
+        previewText.fontSizeMin = 16f;
+        previewText.fontSizeMax = 26f;
+        previewText.enableWordWrapping = false;
+        previewText.richText = true;
     }
 
     private void Refresh()
@@ -96,6 +163,15 @@ public class CraftingGridUI : MonoBehaviour
             gridSlots[i].SetStack(grid.GetSlot(i));
 
         outputSlot.SetStack(grid.Output);
+        bool ready = !grid.Output.IsEmpty;
+        outputSlot.SetHighlight(ready);
+
+        if (arrowParts != null)
+        {
+            Color c = ready ? UITheme.Accent : new Color(UITheme.TextMuted.r, UITheme.TextMuted.g, UITheme.TextMuted.b, 0.55f);
+            foreach (var part in arrowParts) part.color = c;
+        }
+
         UpdatePreview();
     }
 
@@ -104,6 +180,8 @@ public class CraftingGridUI : MonoBehaviour
         if (previewText == null) return;
 
         CraftingRecipe match = grid.Match;
+        previewText.color = UITheme.TextMuted;
+
         if (grid.IsEmpty)
             previewText.text = "Place items in the grid to craft";
         else if (match == null)
@@ -111,7 +189,11 @@ public class CraftingGridUI : MonoBehaviour
         else if (grid.Output.IsEmpty)
             previewText.text = "Recipe not discovered yet";
         else
-            previewText.text = ItemInfo.GetName(match.result) + StatsLine(match.result);
+        {
+            previewText.color = UITheme.TextPrimary;
+            previewText.text = "<color=#" + ColorUtility.ToHtmlStringRGB(UITheme.Accent) + ">" +
+                               ItemInfo.GetName(match.result) + "</color>" + StatsLine(match.result);
+        }
     }
 
     /// Weapon stats come from WeaponStats, the single source of truth for combat,
@@ -122,6 +204,7 @@ public class CraftingGridUI : MonoBehaviour
         WeaponData data = weaponStats.GetStats(item);
         if (data == null) return "";
 
-        return "\n" + ItemInfo.DescribeWeapon(data, "  •  ");
+        return "   |   Damage " + data.damageMultiplier + "   |   " + data.damageType +
+               "   |   Range " + data.damageRange;
     }
 }
