@@ -29,6 +29,7 @@ public class HotbarUI : MonoBehaviour
     private float nameAlpha;
     private Spring nameOffset = new Spring(0f);
 
+    /// Builds the bar in code: the glass backdrop, nine slots with number labels, and the held-item name.
     private void Awake()
     {
         float step = slotSize + spacing;
@@ -70,11 +71,13 @@ public class HotbarUI : MonoBehaviour
         nameLabel.alpha = 0f;
     }
 
+    /// Finds the menu so the bar can fade out while it is open.
     private void Start()
     {
         menu = FindFirstObjectByType<MenuTabs>(FindObjectsInactive.Include);
     }
 
+    /// Starts listening for inventory and selection changes, then draws the current state.
     private void OnEnable()
     {
         inventory.Changed += Refresh;
@@ -82,12 +85,14 @@ public class HotbarUI : MonoBehaviour
         Refresh();
     }
 
+    /// Stops listening so a disabled bar is not updated.
     private void OnDisable()
     {
         inventory.Changed -= Refresh;
         hotbar.SelectionChanged -= OnSelectionChanged;
     }
 
+    /// Copies the first nine inventory slots onto the bar and lifts the selected one.
     private void Refresh()
     {
         for (int i = 0; i < slots.Length; i++)
@@ -119,6 +124,7 @@ public class HotbarUI : MonoBehaviour
         nameOffset.velocity = 0f;
     }
 
+    /// Fades the bar with the menu and animates the held-item name (fade in, hold, fade out).
     private void Update()
     {
         float dt = Time.unscaledDeltaTime;

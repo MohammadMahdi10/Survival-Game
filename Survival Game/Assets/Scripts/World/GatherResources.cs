@@ -54,6 +54,7 @@ public class GatherableResource : MonoBehaviour
     private const float RockCrumbleDuration = 0.28f;
     private const float FallAngle = 88f;
 
+    /// Remembers the object's size before the spawner scales it (used for its health), then switches off until needed.
     private void Awake()
     {
         spawnScale = transform.localScale;
@@ -106,7 +107,7 @@ public class GatherableResource : MonoBehaviour
 
         if (HitsLeft <= 0)
         {
-            Break(from);
+            Break();
             return;
         }
 
@@ -116,6 +117,7 @@ public class GatherableResource : MonoBehaviour
         enabled = true;
     }
 
+    /// Runs on the first hit: records the object's position and size, and works out its hit points.
     private void EnsureInitialised()
     {
         if (initialised) return;
@@ -150,6 +152,7 @@ public class GatherableResource : MonoBehaviour
         HitsLeft = MaxHits;
     }
 
+    /// The colour of the chips thrown out: brown for trees, grey for rocks, based on the item colour.
     private Color ChipColour()
     {
         Color c = ItemInfo.GetColor(resourceType);
@@ -158,7 +161,8 @@ public class GatherableResource : MonoBehaviour
 
     // ---------- Breaking ----------
 
-    private void Break(Vector3 from)
+    /// Breaks the object: turns off its colliders, drops the items, and starts the fall or crumble.
+    private void Break()
     {
         broken = true;
         breakTime = 0f;
@@ -183,6 +187,7 @@ public class GatherableResource : MonoBehaviour
 
     // ---------- Animation ----------
 
+    /// Wobbles after a hit and switches off once still. After breaking, plays the fall or crumble.
     private void Update()
     {
         float dt = Time.deltaTime;
@@ -224,6 +229,7 @@ public class GatherableResource : MonoBehaviour
                                            originScale.z * shrink * (1f + squashAmount * 0.01f));
     }
 
+    /// Tips the tree away from the player, bounces on landing, lies there briefly, then shrinks and is removed.
     private void UpdateTreeFall(float dt)
     {
         if (!landed)
@@ -263,6 +269,7 @@ public class GatherableResource : MonoBehaviour
         if (s <= 0.01f) Destroy(gameObject);
     }
 
+    /// Swells slightly, then collapses into nothing and is removed.
     private void UpdateRockCrumble(float dt)
     {
         breakTime += dt;

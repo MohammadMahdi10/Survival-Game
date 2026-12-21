@@ -6,7 +6,7 @@ using UnityEngine.UI;
 /// have to discover recipes by experimenting, so the preview shows what a
 /// combination makes and its stats before they commit to crafting.
 ///
-/// The grid sits on its own glass card at the top of the page, with an arrow
+/// The grid sits on its own glass card (beside the backpack on the Inventory page), with an arrow
 /// pointing at a larger output slot. The output slot pulses gold while a valid,
 /// discovered recipe is in the grid.
 public class CraftingGridUI : MonoBehaviour
@@ -19,17 +19,19 @@ public class CraftingGridUI : MonoBehaviour
     [SerializeField] private float slotSize = 90f;
     [SerializeField] private float spacing = 8f;
     [SerializeField] private float outputGap = 120f;
-    [Range(0f, 1f)] [SerializeField] private float verticalPosition = 0.72f; // kept for old scenes; the card now docks to the top
 
     private InventorySlotUI[] gridSlots;
     private InventorySlotUI outputSlot;
     private Image[] arrowParts;
     private bool quitting;
 
+    /// Builds the crafting card and its slots in code, so no scene setup is needed.
     private void Awake() => Build();
 
+    /// Remembers the game is closing, so OnDisable does not try to hand items back mid-shutdown.
     private void OnApplicationQuit() => quitting = true;
 
+    /// Listens for grid changes, redraws, and plays the slot pop-in each time the page opens.
     private void OnEnable()
     {
         grid.Changed += Refresh;
@@ -52,6 +54,8 @@ public class CraftingGridUI : MonoBehaviour
                 cursorStack.DropItems(stack.type, stack.count);
     }
 
+    /// Creates the card, the slot grid, the arrow and the output slot, and wires up their clicks.
+    /// Right-click inspects an item; left-click moves it; clicking the output crafts.
     private void Build()
     {
         float step = slotSize + spacing;
@@ -157,6 +161,7 @@ public class CraftingGridUI : MonoBehaviour
         previewText.richText = true;
     }
 
+    /// Redraws every slot, the arrow colour and the preview from the crafting grid.
     private void Refresh()
     {
         for (int i = 0; i < gridSlots.Length; i++)
@@ -175,6 +180,7 @@ public class CraftingGridUI : MonoBehaviour
         UpdatePreview();
     }
 
+    /// Writes the hint under the grid: what the combination makes, or why it makes nothing.
     private void UpdatePreview()
     {
         if (previewText == null) return;

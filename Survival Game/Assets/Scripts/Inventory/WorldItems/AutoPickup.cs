@@ -21,18 +21,21 @@ public class AutoPickup : MonoBehaviour
     private float nextCheck;
     private float nextFullMessage;
 
+    /// Shares the player and inventory with WorldPickup, so drops can drift towards the player.
     private void Awake()
     {
         PlayerTransform = player;
         Inventory = inventory;
     }
 
+    /// Clears the shared references if they still belong to this object.
     private void OnDestroy()
     {
         if (PlayerTransform == player) PlayerTransform = null;
         if (Inventory == inventory) Inventory = null;
     }
 
+    /// Every checkInterval seconds, collects pickups within range that fit in the inventory.
     private void Update()
     {
         if (Time.time < nextCheck) return;

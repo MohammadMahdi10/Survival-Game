@@ -20,6 +20,7 @@ public class PromptUI : MonoBehaviour
     private const float Spacing = 56f;
     private const float Height = 46f;
 
+    /// One message on screen: its object, timers and the springs that move it.
     private class Toast
     {
         public string message;
@@ -36,6 +37,7 @@ public class PromptUI : MonoBehaviour
     private readonly List<Toast> toasts = new();   // oldest first
     private RectTransform root;
 
+    /// Registers this as the shared instance and hides the old single text from the scene.
     private void Awake()
     {
         Instance = this;
@@ -47,6 +49,7 @@ public class PromptUI : MonoBehaviour
         root = (RectTransform)transform;
     }
 
+    /// Clears the shared instance if it is this one.
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
@@ -62,6 +65,7 @@ public class PromptUI : MonoBehaviour
             if (!string.IsNullOrWhiteSpace(line)) Instance.Add(line.Trim());
     }
 
+    /// Adds a toast. A message already showing is refreshed instead, and the oldest toast leaves if there are too many.
     private void Add(string message)
     {
         float life = showTime + fadeTime;
@@ -89,6 +93,7 @@ public class PromptUI : MonoBehaviour
         }
     }
 
+    /// Creates a toast's pill (background, border, dot and text), sized to fit its message.
     private Toast Build(string message)
     {
         var go = new GameObject("Toast", typeof(RectTransform), typeof(CanvasGroup), typeof(Image));

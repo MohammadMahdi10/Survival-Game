@@ -67,9 +67,11 @@ public static class ItemInfo
     /// The icon drawn for the item in every slot and on the ground.
     public static Sprite GetIcon(ItemType item) => ItemIcons.Get(item);
 
+    /// The name shown to the player, falling back to the enum name if none is set.
     public static string GetName(ItemType item)
         => names.TryGetValue(item, out var n) ? n : item.ToString();
 
+    /// The item's accent colour (used for glows and highlights), white if none is set.
     public static Color GetColor(ItemType item)
         => colors.TryGetValue(item, out var c) ? c : Color.white;
 

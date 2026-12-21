@@ -55,6 +55,7 @@ public class ResourceChip : MonoBehaviour
         }
     }
 
+    /// Moves the chip along its arc, bounces it once, spins it, then shrinks and removes it at the end of its life.
     private void Update()
     {
         float dt = Time.deltaTime;

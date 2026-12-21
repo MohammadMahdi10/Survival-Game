@@ -11,6 +11,7 @@ using UnityEngine.UI;
 /// tab bar: a glass pill with a gold highlight that slides to the selected tab.
 public class MenuTabs : MonoBehaviour
 {
+    /// One tab: its button and the page it shows.
     [Serializable]
     public class Tab
     {
@@ -19,9 +20,6 @@ public class MenuTabs : MonoBehaviour
     }
 
     [SerializeField] private Tab[] tabs;
-    // Kept so existing scenes still load; the highlight now uses the shared theme.
-    [SerializeField] private Color activeColour = new Color(0.95f, 0.75f, 0.2f);
-    [SerializeField] private Color inactiveColour = new Color(0.35f, 0.35f, 0.35f);
 
     private const float OpenTime = 0.20f;
     private const float CloseTime = 0.12f;
@@ -46,6 +44,7 @@ public class MenuTabs : MonoBehaviour
     /// True while the close animation is playing, so a second key press can't restart it.
     public bool IsClosing => phase == Phase.Closing;
 
+    /// Styles the tab buttons, finds the Inventory and Crafting tabs, and hides the Crafting button.
     private void Awake()
     {
         group = GetComponent<CanvasGroup>();
@@ -122,6 +121,7 @@ public class MenuTabs : MonoBehaviour
         highlight = glow.rectTransform;
     }
 
+    /// Opens on the first tab and starts the open animation each time the menu is shown.
     private void OnEnable()
     {
         Show(0);
@@ -131,6 +131,7 @@ public class MenuTabs : MonoBehaviour
         ApplyOpenAmount(0f);
     }
 
+    /// Switches to a tab. The crafting page is shown together with the inventory page.
     public void Show(int index)
     {
         activeIndex = index;
@@ -153,23 +154,9 @@ public class MenuTabs : MonoBehaviour
         Transform inventoryPage = tabs[inventoryTab].page.transform;
         Transform craftingPage = tabs[craftingTab].page.transform;
 
-        var backpack = inventoryPage.GetComponentInChildren<InventoryGridUI>(true);
         var backpackCard = inventoryPage.Find("BackpackCard") as RectTransform;
         var craftingCard = craftingPage.Find("CraftingCard") as RectTransform;
         if (backpackCard == null || craftingCard == null) return;
-
-        // The crafting page has its own copy of the backpack, which is no longer needed.
-        foreach (var extra in craftingPage.GetComponentsInChildren<InventoryGridUI>(true))
-        {
-            if (extra == backpack) continue;
-            var extraCard = extra.transform.Find("BackpackCard") as RectTransform;
-            if (extraCard != null)
-            {
-                extraCard.sizeDelta = Vector2.zero;   // so it can't swallow clicks as a "safe area"
-                extraCard.gameObject.SetActive(false);
-            }
-            extra.enabled = false;
-        }
 
         float widthA = backpackCard.sizeDelta.x;
         float widthB = craftingCard.sizeDelta.x;
@@ -201,12 +188,14 @@ public class MenuTabs : MonoBehaviour
         closeDone = done;
     }
 
+    /// Sets the menu's fade and scale for the open and close animation (0 = hidden, 1 = open).
     private void ApplyOpenAmount(float k)
     {
         group.alpha = k;
         transform.localScale = Vector3.one * Mathf.Lerp(0.97f, 1f, k);
     }
 
+    /// Plays the open and close animation, and calls the close callback when it finishes.
     private void Update()
     {
         float dt = Time.unscaledDeltaTime;

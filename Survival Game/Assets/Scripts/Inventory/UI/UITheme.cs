@@ -17,7 +17,6 @@ public static class UITheme
     public static readonly Color SlotHover   = new Color(0.16f, 0.24f, 0.27f, 0.98f);
     public static readonly Color SlotBorder  = new Color(0.36f, 0.52f, 0.55f, 0.30f);
     public static readonly Color Accent      = new Color(0.96f, 0.73f, 0.28f, 1f);   // warm amber
-    public static readonly Color Teal        = new Color(0.36f, 0.82f, 0.76f, 1f);
     public static readonly Color TextPrimary = new Color(0.92f, 0.96f, 0.96f, 1f);
     public static readonly Color TextMuted   = new Color(0.58f, 0.69f, 0.71f, 1f);
     public static readonly Color HealthColour  = new Color(0.90f, 0.35f, 0.40f, 1f);
@@ -41,6 +40,7 @@ public static class UITheme
         return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - r;
     }
 
+    /// Makes a white sprite from a function that gives each pixel's alpha, with a 9-slice border.
     private static Sprite BuildSprite(int w, int h, int border, Func<float, float, float> alphaAt)
     {
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
@@ -107,6 +107,7 @@ public static class UITheme
         return s;
     }
 
+    /// A smooth white circle.
     public static Sprite Circle()
     {
         if (circle != null) return circle;
@@ -130,6 +131,7 @@ public static class UITheme
         return softCircle;
     }
 
+    /// A plain white square, tinted by the Image colour (used for lines).
     public static Sprite White()
     {
         if (white != null) return white;
@@ -139,6 +141,7 @@ public static class UITheme
 
     // ---------- Element helpers ----------
 
+    /// Creates a child Image with the given sprite and colour. It ignores clicks unless raycast is true.
     public static Image MakeImage(Transform parent, string name, Sprite sprite, Color color, bool raycast = false)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(Image));
@@ -151,6 +154,7 @@ public static class UITheme
         return image;
     }
 
+    /// Creates a child TextMeshPro label that ignores clicks and does not wrap.
     public static TMP_Text MakeText(Transform parent, string name, float size, Color color,
                                     TextAlignmentOptions align, FontStyles style = FontStyles.Normal)
     {
@@ -166,6 +170,7 @@ public static class UITheme
         return text;
     }
 
+    /// Makes a rect fill its parent, shrunk by `inset` on every side.
     public static void Stretch(RectTransform rt, float inset = 0f)
     {
         rt.anchorMin = Vector2.zero;
@@ -222,13 +227,6 @@ public static class UITheme
         }
         return rt;
     }
-
-    /// Black or white, whichever reads better on the given colour.
-    public static Color Contrast(Color c)
-    {
-        float l = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
-        return l > 0.55f ? new Color(0.07f, 0.09f, 0.1f, 1f) : Color.white;
-    }
 }
 
 /// A critically-damped-ish spring used for all UI motion. It overshoots a touch and
@@ -239,12 +237,14 @@ public struct Spring
     public float value;
     public float velocity;
 
+    /// Starts the spring at rest on a value.
     public Spring(float start)
     {
         value = start;
         velocity = 0f;
     }
 
+    /// True once the spring is close enough to its target and has stopped moving.
     public bool IsSettled(float target, float epsilon = 0.0008f)
         => Mathf.Abs(value - target) < epsilon && Mathf.Abs(velocity) < epsilon * 4f;
 
@@ -263,24 +263,31 @@ public struct Spring
         if (IsSettled(target)) { value = target; velocity = 0f; }
     }
 
+    /// Adds a sudden push to the spring's velocity, for a bounce.
     public void Kick(float impulse) => velocity += impulse;
 }
 
 /// Easing curves for the timed (non-spring) animations.
 public static class Ease
 {
+    /// Starts fast and slows to a stop.
     public static float OutCubic(float t) { t = Mathf.Clamp01(t); return 1f - Mathf.Pow(1f - t, 3f); }
+    /// Starts slow and speeds up.
     public static float InCubic(float t) { t = Mathf.Clamp01(t); return t * t * t; }
+    /// Slow at both ends, fast in the middle.
     public static float InOutCubic(float t)
     {
         t = Mathf.Clamp01(t);
         return t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) * 0.5f;
     }
+    /// Overshoots the end a little, then settles back.
     public static float OutBack(float t, float overshoot = 1.70158f)
     {
         t = Mathf.Clamp01(t) - 1f;
         return 1f + (overshoot + 1f) * t * t * t + overshoot * t * t;
     }
+    /// A gentle version of OutCubic.
     public static float OutQuad(float t) { t = Mathf.Clamp01(t); return 1f - (1f - t) * (1f - t); }
+    /// A gentle version of InCubic.
     public static float InQuad(float t) { t = Mathf.Clamp01(t); return t * t; }
 }

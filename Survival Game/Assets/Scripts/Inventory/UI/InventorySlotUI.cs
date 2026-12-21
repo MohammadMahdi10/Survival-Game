@@ -78,6 +78,7 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
         return slot;
     }
 
+    /// Creates the layers of a slot: shadow, background, glow, icon, rim, selection frame, flash, count and hotkey.
     private void Build(float size)
     {
         var bodyGo = new GameObject("Body", typeof(RectTransform), typeof(CanvasGroup));
@@ -123,6 +124,7 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
         UITheme.Stretch(hotkeyText.rectTransform, 7f);
     }
 
+    /// Wakes the animation so anything interrupted while the page was hidden carries on.
     private void OnEnable()
     {
         // Resume any animation that was interrupted when the page was hidden.
@@ -151,11 +153,13 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
         if (gained && isActiveAndEnabled) Punch();
     }
 
+    /// Sets the small number shown in the corner (hotbar slots only).
     public void SetHotkey(string label)
     {
         hotkeyText.text = label;
     }
 
+    /// Marks the slot as the held hotbar slot, which gives it a gold frame.
     public void SetSelected(bool value)
     {
         selected = value;
@@ -200,8 +204,10 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
         Wake();
     }
 
+    /// Turns the animation on. Update goes back to sleep once everything has settled.
     private void Wake() => animating = true;
 
+    /// Applies the colours and target size for the slot's hover and selected state.
     private void RefreshStyle()
     {
         background.color = hovered ? UITheme.SlotHover : UITheme.SlotFill;
@@ -219,6 +225,7 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
 
     // ---------- Animation ----------
 
+    /// Plays the slot's animations: cascade intro, hover scale, lift, white flash and ready pulse.
     private void Update()
     {
         if (!animating) return;
@@ -270,6 +277,7 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
 
     // ---------- Pointer ----------
 
+    /// Reports left and right clicks to whoever owns the slot.
     public void OnPointerClick(PointerEventData e)
     {
         bool right = e.button == PointerEventData.InputButton.Right;
@@ -277,6 +285,7 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
             OnClick?.Invoke(Index, right);
     }
 
+    /// Hover starts: brightens the slot and tells the owner which slot it is.
     public void OnPointerEnter(PointerEventData e)
     {
         hovered = true;
@@ -284,6 +293,7 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
         OnHover?.Invoke(Index);
     }
 
+    /// Hover ends: returns to normal and tells the owner (-1 means no slot).
     public void OnPointerExit(PointerEventData e)
     {
         hovered = false;

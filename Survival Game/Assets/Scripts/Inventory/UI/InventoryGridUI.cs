@@ -2,13 +2,11 @@ using TMPro;
 using UnityEngine;
 
 /// Draws the backpack with the hotbar row underneath and forwards clicks to the
-/// inventory. Used by both the Inventory page and the Crafting page (which
-/// needs the player's items on screen too). The cursor stack and all click rules
-/// live elsewhere, so this script only draws slots and forwards clicks.
+/// inventory. The cursor stack and all click rules live elsewhere, so this script
+/// only draws slots and forwards clicks.
 ///
-/// Everything sits on a glass card. On the Inventory page the card is centred
-/// and titled; on the Crafting page it docks to the bottom so the crafting card
-/// can sit above it.
+/// Everything sits on a titled glass card. MenuTabs positions the card beside the
+/// crafting card on the Inventory page.
 public class InventoryGridUI : MonoBehaviour
 {
     private const int Columns = 9;
@@ -20,15 +18,26 @@ public class InventoryGridUI : MonoBehaviour
     [SerializeField] private float slotSize = 90f;
     [SerializeField] private float spacing = 8f;
     [SerializeField] private float hotbarGap = 30f;
-    [Range(0f, 1f)] [SerializeField] private float verticalPosition = 0.5f;
 
     private InventorySlotUI[] slots;
     private RectTransform card;
     private int rows;
     private int hoveredIndex = -1;
 
-    private void Awake() => Build();
+    /// Builds the backpack card. The crafting page used to have its own copy, which now stays unused.
+    private void Awake()
+    {
+        // The crafting page used to carry its own copy of the backpack. Crafting now
+        // shares the Inventory page's backpack, so that copy does nothing.
+        if (GetComponent<CraftingGridUI>() != null)
+        {
+            enabled = false;
+            return;
+        }
+        Build();
+    }
 
+    /// Starts listening for changes, redraws and replays the slot cascade each time the page opens.
     private void OnEnable()
     {
         inventory.Changed += Refresh;
@@ -38,6 +47,7 @@ public class InventoryGridUI : MonoBehaviour
         PlayIntro();
     }
 
+    /// Stops listening for changes.
     private void OnDisable()
     {
         inventory.Changed -= Refresh;
@@ -53,20 +63,14 @@ public class InventoryGridUI : MonoBehaviour
         float contentW = Columns * step - spacing;
         float contentH = (rows + 1) * step - spacing + hotbarGap;
 
-        // On the crafting page the backpack docks to the bottom edge and has no title.
-        bool docked = GetComponent<CraftingGridUI>() != null;
         float padSide = 34f;
-        float padTop = docked ? 24f : 64f;
+        float padTop = 64f;
         float padBottom = hintText != null ? 68f : 28f;
 
         card = UITheme.MakeCard(transform, "BackpackCard", contentW + padSide * 2f,
-                                contentH + padTop + padBottom, docked ? null : "Backpack");
-        if (docked)
-            UITheme.Anchor(card, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                           new Vector2(0f, 20f), card.sizeDelta);
-        else
-            UITheme.Anchor(card, new Vector2(0.5f, verticalPosition), new Vector2(0.5f, 0.5f),
-                           new Vector2(0f, (padTop - padBottom) * 0.5f), card.sizeDelta);
+                                contentH + padTop + padBottom, "Backpack");
+        UITheme.Anchor(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                       new Vector2(0f, (padTop - padBottom) * 0.5f), card.sizeDelta);
         card.SetAsFirstSibling();
         if (cursorStack != null) cursorStack.AddSafeArea(card);
 
@@ -113,6 +117,7 @@ public class InventoryGridUI : MonoBehaviour
         hintText.richText = true;
     }
 
+    /// Creates one slot at a grid position and hooks up its click and hover.
     private void PlaceSlot(RectTransform parent, int inventoryIndex, int column, int row, float extraY, float step)
     {
         var slot = InventorySlotUI.Create(parent, slotSize, inventoryIndex, true);
@@ -132,6 +137,7 @@ public class InventoryGridUI : MonoBehaviour
             slots[i].PlayIntro(0.025f * i + 0.035f * rows + 0.03f);
     }
 
+    /// Copies every inventory slot onto its drawn slot and marks the selected hotbar slot.
     private void Refresh()
     {
         for (int i = 0; i < slots.Length; i++)
@@ -142,6 +148,7 @@ public class InventoryGridUI : MonoBehaviour
         UpdateHint();
     }
 
+    /// Left-click moves items through the cursor stack. Right-click inspects when nothing is held.
     private void OnSlotClicked(int index, bool rightClick)
     {
         if (cursorStack == null) return;
@@ -155,15 +162,18 @@ public class InventoryGridUI : MonoBehaviour
         cursorStack.SetHeld(inventory.Interact(index, cursorStack.Held, rightClick));
     }
 
+    /// Remembers which slot the mouse is over so the hint can name its item.
     private void OnSlotHover(int index)
     {
         hoveredIndex = index;
         UpdateHint();
     }
 
+    /// Wraps text in the accent colour for the hint line.
     private static string Highlight(string text)
         => "<color=#" + ColorUtility.ToHtmlStringRGB(UITheme.Accent) + ">" + text + "</color>";
 
+    /// Writes the footer hint for what the player is holding or hovering over.
     private void UpdateHint()
     {
         if (hintText == null || cursorStack == null) return;

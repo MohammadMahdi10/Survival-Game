@@ -14,6 +14,7 @@ public class StatsPage : MonoBehaviour
     [SerializeField] private TMP_Text hungerText;
     [SerializeField] private float refreshInterval = 0.25f;
 
+    /// One bar on the page: its fill, number text, colour and the ratio currently drawn.
     private sealed class Row
     {
         public RectTransform fill;
@@ -28,6 +29,7 @@ public class StatsPage : MonoBehaviour
     private float nextTextRefresh;
     private float openTime;
 
+    /// Hides the old text lines from the scene and builds the bars in code.
     private void Awake()
     {
         if (healthText != null) healthText.gameObject.SetActive(false);
@@ -36,6 +38,7 @@ public class StatsPage : MonoBehaviour
         Build();
     }
 
+    /// Resets the bars to empty so they grow to their value each time the page opens.
     private void OnEnable()
     {
         openTime = 0f;
@@ -45,6 +48,7 @@ public class StatsPage : MonoBehaviour
         nextTextRefresh = 0f;
     }
 
+    /// Creates the glass card with a Health, Stamina and Hunger row.
     private void Build()
     {
         const float width = 660f, rowHeight = 92f, padTop = 70f, padBottom = 30f, padSide = 40f;
@@ -59,6 +63,7 @@ public class StatsPage : MonoBehaviour
         hunger = MakeRow(card, "Hunger", UITheme.HungerColour, 2, width, rowHeight, padTop, padSide);
     }
 
+    /// Creates one row: a coloured dot, the name, the "current / max" number and the bar.
     private Row MakeRow(RectTransform parent, string label, Color colour, int index,
                         float width, float rowHeight, float padTop, float padSide)
     {
@@ -102,6 +107,7 @@ public class StatsPage : MonoBehaviour
         return row;
     }
 
+    /// Animates the bars every frame and refreshes the numbers a few times a second.
     private void Update()
     {
         if (stats == null) return;
@@ -123,6 +129,7 @@ public class StatsPage : MonoBehaviour
         }
     }
 
+    /// Glides a bar towards its real value. Health also pulses when it is low.
     private void UpdateRow(Row row, float current, float max, float dt, bool pulseWhenLow)
     {
         float target = max > 0f ? Mathf.Clamp01(current / max) : 0f;
@@ -138,6 +145,7 @@ public class StatsPage : MonoBehaviour
         row.fillImage.color = c;
     }
 
+    /// Formats a stat as "current / max", rounded up to whole numbers.
     private static string Line(float current, float max)
         => Mathf.CeilToInt(current) + " / " + Mathf.CeilToInt(max);
 }

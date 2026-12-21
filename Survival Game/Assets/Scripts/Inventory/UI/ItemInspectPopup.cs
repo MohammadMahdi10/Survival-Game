@@ -22,14 +22,17 @@ public class ItemInspectPopup : MonoBehaviour
     private float appearTime;
     private bool appearing;
 
+    /// Registers this popup as the shared one and builds it.
     private void Awake()
     {
         instance = this;
         Build();
     }
 
+    /// Hides the popup when the menu closes.
     private void OnDisable() => Hide();
 
+    /// Opens the popup for a stack beside the given slot. Empty stacks do nothing.
     public static void Show(ItemStack stack, RectTransform slot)
     {
         if (instance == null || stack.IsEmpty) return;
@@ -88,6 +91,7 @@ public class ItemInspectPopup : MonoBehaviour
         popup.gameObject.SetActive(false);
     }
 
+    /// Fills the popup, places it beside the slot and starts the pop-in.
     private void Display(ItemStack stack, RectTransform slot)
     {
         anchor = slot;
@@ -117,6 +121,7 @@ public class ItemInspectPopup : MonoBehaviour
         ApplyAppear(0f);
     }
 
+    /// Builds the popup text: name, category, then weapon stats or the stack limit.
     private string Describe(ItemStack stack, Color itemColour)
     {
         string muted = "#" + ColorUtility.ToHtmlStringRGB(UITheme.TextMuted);
@@ -145,9 +150,11 @@ public class ItemInspectPopup : MonoBehaviour
         return sb.ToString();
     }
 
+    /// Adds one "label    value" line to the popup text.
     private static void AppendStat(StringBuilder sb, string muted, string label, string value)
         => sb.Append("\n<color=").Append(muted).Append('>').Append(label).Append("</color><pos=105>").Append(value);
 
+    /// Closes the popup.
     private void Hide()
     {
         anchor = null;
@@ -155,12 +162,14 @@ public class ItemInspectPopup : MonoBehaviour
         if (popup != null) popup.gameObject.SetActive(false);
     }
 
+    /// Sets the pop-in animation: fade and a small overshoot scale (k goes from 0 to 1).
     private void ApplyAppear(float k)
     {
         popupGroup.alpha = Mathf.Clamp01(k * 1.4f);
         popup.localScale = Vector3.one * Mathf.Lerp(0.88f, 1f, Ease.OutBack(k, 2.2f));
     }
 
+    /// Plays the pop-in and closes the popup on any click or when its slot goes away.
     private void Update()
     {
         if (!popup.gameObject.activeSelf) return;

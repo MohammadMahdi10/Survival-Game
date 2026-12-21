@@ -6,10 +6,12 @@ using UnityEngine;
 /// about the hand animation. Announcing twice in the same click is harmless.
 public static class SwingEvents
 {
+    /// Raised whenever the player swings.
     public static event Action Swung;
 
     private static float lastTime = -10f;
 
+    /// Announces a swing. Calls within 0.12 seconds of the last one are ignored.
     public static void Raise()
     {
         // Gathering and combat can both react to one click; only swing once.

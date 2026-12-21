@@ -88,6 +88,7 @@ public class HeldItemView : MonoBehaviour
         SwingEvents.Swung -= StartSwing;
     }
 
+    /// Starts the swing animation, if something is in the hand to swing.
     private void StartSwing()
     {
         if (current == null && handRoot == null) return;
@@ -137,6 +138,7 @@ public class HeldItemView : MonoBehaviour
         equipRise = new Spring(1f);
     }
 
+    /// Creates the pivot that every motion moves. The model or arm sits inside it.
     private void CreatePivot()
     {
         var pivotGo = new GameObject("SwingPivot");
@@ -172,6 +174,7 @@ public class HeldItemView : MonoBehaviour
         equipRise = new Spring(1f);
     }
 
+    /// Adds one coloured cube (sleeve or fist) to the arm, with no collider and no shadow.
     private void AddArmPart(string partName, Vector3 size, float zCentre, Color colour)
     {
         var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -189,6 +192,7 @@ public class HeldItemView : MonoBehaviour
         renderer.SetPropertyBlock(block);
     }
 
+    /// Adds up the equip, swing, walk bob and sway motions each frame and applies them to the pivot.
     private void Update()
     {
         if (pivot == null) return;
@@ -224,6 +228,7 @@ public class HeldItemView : MonoBehaviour
 
     // ---------- Motion layers ----------
 
+    /// Newly equipped items start low and tilted, then spring up into place.
     private void AddEquip(float dt, ref Vector3 pos, ref Vector3 euler)
     {
         equipRise.Step(0f, dt, 11f, 0.62f);
@@ -231,6 +236,7 @@ public class HeldItemView : MonoBehaviour
         euler.x += 28f * equipRise.value;
     }
 
+    /// Plays the swing as three steps: wind up, strike, then recover. The empty hand jabs instead of slashing.
     private void AddSwing(float dt, ref Vector3 pos, ref Vector3 euler)
     {
         if (swingTime < 0f) return;

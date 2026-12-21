@@ -41,6 +41,7 @@ public class PlayerGathering : MonoBehaviour
         StartCoroutine(HitAfterDelay());
     }
 
+    /// Waits until the swing reaches its impact point, then hits whatever the player is looking at.
     private IEnumerator HitAfterDelay()
     {
         yield return new WaitForSeconds(impactDelay);
@@ -50,6 +51,7 @@ public class PlayerGathering : MonoBehaviour
             resource.Hit(hit.point, transform.position);
     }
 
+    /// Looks along the camera for a gatherable resource that is not already broken.
     private bool FindResource(out GatherableResource resource, out RaycastHit hit)
     {
         resource = null;

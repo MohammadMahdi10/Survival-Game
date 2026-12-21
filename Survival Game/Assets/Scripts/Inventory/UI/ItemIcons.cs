@@ -12,6 +12,8 @@ public static class ItemIcons
     private const int Size = 128;
     private static readonly Dictionary<ItemType, Sprite> cache = new();
 
+    /// Returns the icon for an item: a sprite from Resources/ItemIcons if one exists, otherwise a painted one.
+    /// Icons are cached, so each one is only built once.
     public static Sprite Get(ItemType type)
     {
         if (cache.TryGetValue(type, out var cached) && cached != null) return cached;
@@ -22,6 +24,7 @@ public static class ItemIcons
         return sprite;
     }
 
+    /// Paints an item's icon: a soft shadow, then the shape that matches the item type.
     private static Sprite Paint(ItemType type)
     {
         var p = new Painter();
@@ -56,6 +59,7 @@ public static class ItemIcons
 
     // ---------- Individual icons ----------
 
+    /// A brown log lying diagonally, with bark streaks and a cut end showing growth rings.
     private static void PaintLog(Painter p)
     {
         Vector2 a = new Vector2(34f, 36f), b = new Vector2(90f, 92f);
@@ -82,6 +86,7 @@ public static class ItemIcons
         p.Fill(v => Painter.Circle(v, b, 3.2f), Painter.Solid(new Color(0.62f, 0.42f, 0.22f)));
     }
 
+    /// A faceted rock. The three colours shade its top, left and right faces (light, mid and dark).
     private static void PaintStone(Painter p, Color light, Color mid, Color dark)
     {
         Vector2[] outer = { new(20, 46), new(34, 88), new(70, 104), new(104, 82), new(108, 44), new(66, 22) };
@@ -104,6 +109,7 @@ public static class ItemIcons
                Painter.Solid(new Color(0f, 0f, 0f, 0.28f)));
     }
 
+    /// A sword with a gold guard and grip. The fire version adds a glow and embers.
     private static void PaintSword(Painter p, Color bladeTop, Color bladeBottom, bool fire)
     {
         Color outline = new Color(0.09f, 0.09f, 0.12f);
@@ -158,6 +164,7 @@ public static class ItemIcons
         p.ClearRotation();
     }
 
+    /// A wooden bucket with metal hoops and a handle, filled with water.
     private static void PaintBucket(Painter p)
     {
         Color outline = new Color(0.12f, 0.08f, 0.05f);
@@ -189,6 +196,7 @@ public static class ItemIcons
         p.Fill(v => Painter.Ellipse(v, new Vector2(60f, 86f), new Vector2(20f, 4.5f)), Painter.Solid(new Color(0.65f, 0.90f, 1f, 0.85f)));
     }
 
+    /// A purple faceted gem with a glow and a sparkle (the special quest item).
     private static void PaintGem(Painter p)
     {
         Vector2 glowCentre = new Vector2(64f, 62f);
@@ -220,6 +228,7 @@ public static class ItemIcons
         p.Fill(v => Painter.Polygon(v, star), Painter.Solid(new Color(1f, 1f, 1f, 0.95f)));
     }
 
+    /// A teal cog with a hole in the middle (the repair component).
     private static void PaintGear(Painter p)
     {
         Vector2 c = new Vector2(64f, 64f);
@@ -240,6 +249,7 @@ public static class ItemIcons
         p.Fill(v => Painter.Capsule(v, new Vector2(40f, 84f), new Vector2(56f, 94f), 2.2f), Painter.Solid(new Color(1f, 1f, 1f, 0.45f)));
     }
 
+    /// A raw mutton leg with a bone, marbling and a highlight.
     private static void PaintMeat(Painter p)
     {
         Color outline = new Color(0.17f, 0.07f, 0.06f);
@@ -267,6 +277,7 @@ public static class ItemIcons
         p.ClearRotation();
     }
 
+    /// A plain rounded square in the item's colour, for any item without its own icon.
     private static void PaintFallback(Painter p, Color colour)
     {
         p.Fill(v => Painter.Box(v, new Vector2(64f, 64f), new Vector2(34f, 34f), 10f) - 3f, Painter.Solid(new Color(0.08f, 0.08f, 0.1f)));
@@ -285,6 +296,7 @@ public static class ItemIcons
         private Vector2 pivot;
         private bool rotated;
 
+        /// Rotates everything drawn from now on around a point, until ClearRotation is called.
         public void SetRotation(float degrees, Vector2 around)
         {
             float r = -degrees * Mathf.Deg2Rad; // sample the shape un-rotated
@@ -294,8 +306,10 @@ public static class ItemIcons
             rotated = true;
         }
 
+        /// Stops rotating new shapes.
         public void ClearRotation() => rotated = false;
 
+        /// Turns a pixel position into the position the unrotated shape would be drawn at.
         private Vector2 ToShapeSpace(Vector2 v)
         {
             if (!rotated) return v;
@@ -303,6 +317,7 @@ public static class ItemIcons
             return pivot + new Vector2(d.x * cosA - d.y * sinA, d.x * sinA + d.y * cosA);
         }
 
+        /// Draws a shape: every pixel inside the distance function is blended over what is already there.
         public void Fill(Func<Vector2, float> sdf, Func<Vector2, Color> colour)
         {
             for (int y = 0; y < Size; y++)
@@ -328,6 +343,7 @@ public static class ItemIcons
                 }
         }
 
+        /// Turns the painted pixels into a sprite.
         public Sprite ToSprite()
         {
             var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
@@ -342,20 +358,25 @@ public static class ItemIcons
         }
 
         // ----- colours -----
+        /// A colour that is the same everywhere.
         public static Func<Vector2, Color> Solid(Color c) => _ => c;
 
+        /// A colour that fades from `top` at yTop down to `bottom` at yBottom.
         public static Func<Vector2, Color> Gradient(Color top, Color bottom, float yTop, float yBottom)
             => v => Color.Lerp(bottom, top, Mathf.InverseLerp(yBottom, yTop, v.y));
 
         // ----- shapes (signed distance, negative inside) -----
+        /// Distance to a circle's edge (negative inside). The shape functions below all work this way.
         public static float Circle(Vector2 p, Vector2 c, float r) => (p - c).magnitude - r;
 
+        /// Distance to an ellipse's edge.
         public static float Ellipse(Vector2 p, Vector2 c, Vector2 radii)
         {
             Vector2 q = new Vector2((p.x - c.x) / radii.x, (p.y - c.y) / radii.y);
             return (q.magnitude - 1f) * Mathf.Min(radii.x, radii.y);
         }
 
+        /// Distance to a line segment with rounded ends (a thick line).
         public static float Capsule(Vector2 p, Vector2 a, Vector2 b, float r)
         {
             Vector2 pa = p - a, ba = b - a;
@@ -363,6 +384,7 @@ public static class ItemIcons
             return (pa - ba * h).magnitude - r;
         }
 
+        /// Distance to a box with rounded corners.
         public static float Box(Vector2 p, Vector2 c, Vector2 half, float round)
         {
             float dx = Mathf.Abs(p.x - c.x) - (half.x - round);
@@ -371,6 +393,7 @@ public static class ItemIcons
             return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(dx, dy), 0f) - round;
         }
 
+        /// Distance to a polygon's edge, from its list of corner points.
         public static float Polygon(Vector2 p, Vector2[] v)
         {
             float d = (p - v[0]).sqrMagnitude;
@@ -390,6 +413,7 @@ public static class ItemIcons
             return s * Mathf.Sqrt(d);
         }
 
+        /// Rotates a point around a centre by an angle in degrees.
         public static Vector2 RotateAround(Vector2 v, Vector2 centre, float degrees)
         {
             float r = degrees * Mathf.Deg2Rad;

@@ -62,6 +62,7 @@ public class WorldPickup : MonoBehaviour
     /// when the GameObject becomes disabled.
     private void OnDisable() => All.Remove(this);
 
+    /// Runs the pickup's current stage (flying, resting or magnet), then its visuals, label and despawn check.
     private void Update()
     {
         float dt = Time.deltaTime;
@@ -83,6 +84,7 @@ public class WorldPickup : MonoBehaviour
 
     // ---------- Flight ----------
 
+    /// Moves the item along its throw with gravity, and bounces it off the ground up to three times before it rests.
     private void UpdateFlight(float dt)
     {
         velocity.y -= Gravity * dt;
@@ -136,6 +138,7 @@ public class WorldPickup : MonoBehaviour
 
     // ---------- Resting and magnet ----------
 
+    /// Checks a few times a second whether the player is close enough, with room, to start pulling the item in.
     private void UpdateResting(float dt)
     {
         Transform player = AutoPickup.PlayerTransform;
@@ -153,6 +156,7 @@ public class WorldPickup : MonoBehaviour
         }
     }
 
+    /// Pulls the item towards the player, faster each frame. It drops back to the ground if the pull stops being wanted.
     private void UpdateMagnet(float dt)
     {
         Transform player = AutoPickup.PlayerTransform;
@@ -171,6 +175,7 @@ public class WorldPickup : MonoBehaviour
         SampleGround(transform.position);
     }
 
+    /// Removes ordinary items that are far from the camera. Quest items are never removed.
     private void CheckDespawn()
     {
         if (type == ItemType.SpecialItem || type == ItemType.RepairComponent) return;
@@ -187,6 +192,7 @@ public class WorldPickup : MonoBehaviour
 
     // ---------- Visuals ----------
 
+    /// Animates the icon: pop-in, squash on landing, bob and sway while resting, glow pulse and the ground shadow.
     private void UpdateVisual(float dt)
     {
         squash.Step(0f, dt, 14f, 0.45f);
@@ -254,6 +260,7 @@ public class WorldPickup : MonoBehaviour
         if (cam != null) label.transform.rotation = cam.transform.rotation;
     }
 
+    /// Creates the item's name label the first time the player gets close.
     private void CreateLabel()
     {
         var go = new GameObject("Label");
@@ -289,6 +296,7 @@ public class WorldPickup : MonoBehaviour
         shadowRenderer.color = Color.clear;
     }
 
+    /// Flies the item into the player while shrinking it, then removes it.
     private void UpdateCollect(float dt)
     {
         collectTime += dt;
@@ -320,6 +328,7 @@ public class WorldPickup : MonoBehaviour
         return pickup;
     }
 
+    /// Creates the glow, icon and ground shadow sprites. They start at zero scale so the item pops in.
     private void Build()
     {
         Sprite icon = ItemIcons.Get(type);

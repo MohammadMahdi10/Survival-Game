@@ -28,6 +28,7 @@ public class GridInventory : MonoBehaviour
         }
     }
 
+    /// Returns the stack in a slot, or an empty stack if the index is out of range.
     public ItemStack GetSlot(int index)
         => index >= 0 && index < Slots.Length ? Slots[index] : ItemStack.Empty;
 

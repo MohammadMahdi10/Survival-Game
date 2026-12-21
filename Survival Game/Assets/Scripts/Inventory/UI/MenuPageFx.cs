@@ -15,6 +15,7 @@ public class MenuPageFx : MonoBehaviour
     private float time;
     private bool playing;
 
+    /// Remembers the page's normal position and adds a CanvasGroup the first time it is needed.
     private void Capture()
     {
         if (captured) return;
@@ -25,6 +26,7 @@ public class MenuPageFx : MonoBehaviour
         captured = true;
     }
 
+    /// Starts the fade and rise from the hidden state each time the page is shown.
     private void OnEnable()
     {
         Capture();
@@ -33,6 +35,7 @@ public class MenuPageFx : MonoBehaviour
         Apply(0f);
     }
 
+    /// Resets the page to its normal look so it is ready for next time.
     private void OnDisable()
     {
         if (!captured) return;
@@ -40,12 +43,14 @@ public class MenuPageFx : MonoBehaviour
         Apply(1f); // leave the page in its normal state for next time
     }
 
+    /// Sets the page to a point in the animation (0 = hidden and low, 1 = shown and in place).
     private void Apply(float k)
     {
         group.alpha = k;
         rect.anchoredPosition = basePosition + new Vector2(0f, -RiseDistance * (1f - k));
     }
 
+    /// Plays the fade and rise over its duration, then stops.
     private void Update()
     {
         if (!playing) return;

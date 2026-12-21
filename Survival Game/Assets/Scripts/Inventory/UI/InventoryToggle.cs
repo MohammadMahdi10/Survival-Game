@@ -23,6 +23,7 @@ public class InventoryToggle : MonoBehaviour
     private CanvasGroup overlayGroup;
     private Coroutine overlayFade;
 
+    /// Finds the menu's tabs and makes sure the dark overlay has a CanvasGroup to fade.
     private void Awake()
     {
         if (menu != null) tabs = menu.GetComponent<MenuTabs>();
@@ -34,12 +35,14 @@ public class InventoryToggle : MonoBehaviour
         }
     }
 
+    /// Opens or closes the menu when E is pressed.
     void Update()
     {
         if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
             Toggle();
     }
 
+    /// Opens the menu if it is closed and closes it if open. Ignored after winning or mid-close.
     public void Toggle()
     {
         if (gameWon) return;
@@ -49,6 +52,7 @@ public class InventoryToggle : MonoBehaviour
         else Open();
     }
 
+    /// Shows the menu, fades the overlay in, freezes movement and look, and frees the cursor.
     private void Open()
     {
         menu.SetActive(true);
@@ -63,6 +67,7 @@ public class InventoryToggle : MonoBehaviour
         Cursor.visible = true;
     }
 
+    /// Gives control back at once, then plays the close animation and hides the menu when it ends.
     private void Close()
     {
         // The player gets control back immediately.
@@ -78,6 +83,7 @@ public class InventoryToggle : MonoBehaviour
         else menu.SetActive(false);
     }
 
+    /// Fades the dark overlay to a target alpha, replacing any fade already running.
     private void FadeOverlay(float target, float duration, bool disableAtEnd, bool restart)
     {
         if (overlayGroup == null)
@@ -91,6 +97,7 @@ public class InventoryToggle : MonoBehaviour
         overlayFade = StartCoroutine(FadeOverlayRoutine(target, duration, disableAtEnd));
     }
 
+    /// Eases the overlay alpha over time and optionally hides the overlay at the end.
     private IEnumerator FadeOverlayRoutine(float target, float duration, bool disableAtEnd)
     {
         float start = overlayGroup.alpha;
@@ -107,6 +114,7 @@ public class InventoryToggle : MonoBehaviour
         overlayFade = null;
     }
 
+    /// Locks the menu after the player wins so it cannot cover the victory screen.
     public void DisableInventory()
     {
         gameWon = true;
