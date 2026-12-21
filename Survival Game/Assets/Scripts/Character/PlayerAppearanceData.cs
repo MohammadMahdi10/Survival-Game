@@ -24,6 +24,9 @@ namespace Stranded.Character
         public int bootsIndex;
         public bool hoodUp = true;
         public bool shoulderPads = true;
+        public bool bracers = true;
+        public bool belts = true;
+        public bool kneePads = true;
         public int outfitColorIndex;
 
         public PlayerAppearanceData Clone()

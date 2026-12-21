@@ -44,12 +44,15 @@ namespace Stranded.Character
         [Header("On / off pieces")]
         public GameObject[] hoodObjects;
         public GameObject[] shoulderPadObjects;
+        public GameObject[] bracerObjects;
+        public GameObject[] beltObjects;
+        public GameObject[] kneePadObjects;
 
         [Header("Colour targets")]
         [Tooltip("Body, head and hands: every renderer/material slot that shows skin.")]
         public ColorTarget[] skinTargets;
         public ColorTarget[] eyeTargets;
-        // Hair/beard renderers and outfit renderers (tops, legs, hood, shoulder pads) are found automatically.
+        // Hair/beard renderers and outfit renderers (tops, legs, hood, shoulder pads, bracers, belts, knee pads) are found automatically.
 
         [Header("First person (in-game only)")]
         public bool hideHeadFromCamera = false;
@@ -98,6 +101,9 @@ namespace Stranded.Character
             AddAll(outfit, legs);
             AddAll(outfit, hoodObjects);
             AddAll(outfit, shoulderPadObjects);
+            AddAll(outfit, bracerObjects);
+            AddAll(outfit, beltObjects);
+            AddAll(outfit, kneePadObjects);
             outfitRenderers = RenderersOf(outfit);
 
             headGameObjects = new List<GameObject>();
@@ -120,6 +126,9 @@ namespace Stranded.Character
             ShowOnly(boots, data.bootsIndex);
             SetActive(hoodObjects, data.hoodUp);
             SetActive(shoulderPadObjects, data.shoulderPads);
+            SetActive(bracerObjects, data.bracers);
+            SetActive(beltObjects, data.belts);
+            SetActive(kneePadObjects, data.kneePads);
 
             if (palette != null)
             {
@@ -157,7 +166,10 @@ namespace Stranded.Character
                 legsIndex = R(O(legs)),
                 bootsIndex = R(O(boots)),
                 hoodUp = Random.value > 0.5f,
-                shoulderPads = Random.value > 0.5f
+                shoulderPads = Random.value > 0.5f,
+                bracers = Random.value > 0.5f,
+                belts = Random.value > 0.5f,
+                kneePads = Random.value > 0.5f
             };
         }
 

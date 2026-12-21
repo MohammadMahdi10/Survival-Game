@@ -6,33 +6,28 @@ using Stranded.Character;
 
 namespace Stranded.UI
 {
-    /// Drives the left-hand creator card: tabs, steppers, swatches, sliders, RANDOMISE and BEGIN.
-    /// Every control is optional: leave a field empty and that row is simply skipped.
+    /// Drives the single creator card: name, height, build, swatches, steppers,
+    /// RANDOMISE and BEGIN. Every control is optional: leave a field empty and that row is skipped.
     public class CharacterCreatorUI : MonoBehaviour
     {
+        private const float MinScale = 0.9f;
+        private const float MaxScale = 1.1f;
+
         [Header("Preview model (on the turntable)")]
         [SerializeField] private CharacterAppearanceController preview;
 
-        [Header("Tabs")]
-        [SerializeField] private Button identityTabButton;
-        [SerializeField] private Button appearanceTabButton;
-        [SerializeField] private GameObject identityPanel;
-        [SerializeField] private GameObject appearancePanel;
-        [SerializeField] private Color tabActiveColor = new Color(0.28f, 0.21f, 0.13f, 1f);
-        [SerializeField] private Color tabInactiveColor = new Color(0.11f, 0.10f, 0.10f, 1f);
-
-        [Header("Identity tab")]
+        [Header("Identity")]
         [SerializeField] private TMP_InputField nameInput;
         [SerializeField] private Slider heightSlider;
         [SerializeField] private Slider buildSlider;
 
-        [Header("Appearance tab: swatches")]
+        [Header("Swatches")]
         [SerializeField] private SwatchGrid skinTintGrid;
         [SerializeField] private SwatchGrid eyeColorGrid;
         [SerializeField] private SwatchGrid hairColorGrid;
         [SerializeField] private SwatchGrid outfitColorGrid;
 
-        [Header("Appearance tab: steppers")]
+        [Header("Steppers")]
         [SerializeField] private OptionStepper hairStyleStepper;
         [SerializeField] private OptionStepper beardStepper;
         [SerializeField] private OptionStepper topStepper;
@@ -40,6 +35,9 @@ namespace Stranded.UI
         [SerializeField] private OptionStepper bootsStepper;
         [SerializeField] private OptionStepper hoodStepper;
         [SerializeField] private OptionStepper shoulderPadStepper;
+        [SerializeField] private OptionStepper bracersStepper;
+        [SerializeField] private OptionStepper beltsStepper;
+        [SerializeField] private OptionStepper kneePadsStepper;
 
         [Header("Bottom buttons")]
         [SerializeField] private Button randomiseButton;
@@ -58,9 +56,6 @@ namespace Stranded.UI
             if (wired) return;
             wired = true;
 
-            if (identityTabButton != null) identityTabButton.onClick.AddListener(() => ShowTab(true));
-            if (appearanceTabButton != null) appearanceTabButton.onClick.AddListener(() => ShowTab(false));
-
             Bind(hairStyleStepper, i => data.hairStyleIndex = i);
             Bind(beardStepper, i => data.beardIndex = i);
             Bind(topStepper, i => data.topIndex = i);
@@ -68,6 +63,9 @@ namespace Stranded.UI
             Bind(bootsStepper, i => data.bootsIndex = i);
             Bind(hoodStepper, i => data.hoodUp = i == 1);
             Bind(shoulderPadStepper, i => data.shoulderPads = i == 1);
+            Bind(bracersStepper, i => data.bracers = i == 1);
+            Bind(beltsStepper, i => data.belts = i == 1);
+            Bind(kneePadsStepper, i => data.kneePads = i == 1);
 
             Bind(skinTintGrid, i => data.skinTintIndex = i);
             Bind(eyeColorGrid, i => data.eyeColorIndex = i);
@@ -89,17 +87,22 @@ namespace Stranded.UI
         /// Call when the creator is shown. Pass a fresh PlayerAppearanceData for NEW GAME.
         public void Open(PlayerAppearanceData start)
         {
+            if (preview == null)
+            {
+                Debug.LogError("CharacterCreatorUI: 'Preview' is not assigned.", this);
+                return;
+            }
+
             Wire();
             data = (start ?? new PlayerAppearanceData()).Clone();
             SetupControls();
             SyncControls();
-            ShowTab(true);
             Push();
         }
 
         private void SetupControls()
         {
-            var p = preview.palette;
+            AppearancePalette p = preview.palette;
 
             SetupOptions(hairStyleStepper, preview.hairStyles, data.hairStyleIndex);
             SetupOptions(beardStepper, preview.beards, data.beardIndex);
@@ -108,6 +111,9 @@ namespace Stranded.UI
             SetupOptions(bootsStepper, preview.boots, data.bootsIndex);
             if (hoodStepper != null) hoodStepper.Setup(2, data.hoodUp ? 1 : 0, i => i == 1 ? "Up" : "Down");
             if (shoulderPadStepper != null) shoulderPadStepper.Setup(2, data.shoulderPads ? 1 : 0, i => i == 1 ? "On" : "Off");
+            if (bracersStepper != null) bracersStepper.Setup(2, data.bracers ? 1 : 0, i => i == 1 ? "On" : "Off");
+            if (beltsStepper != null) beltsStepper.Setup(2, data.belts ? 1 : 0, i => i == 1 ? "On" : "Off");
+            if (kneePadsStepper != null) kneePadsStepper.Setup(2, data.kneePads ? 1 : 0, i => i == 1 ? "On" : "Off");
 
             if (p != null)
             {
@@ -117,8 +123,8 @@ namespace Stranded.UI
                 if (outfitColorGrid != null) outfitColorGrid.Setup(p.outfitColors, data.outfitColorIndex);
             }
 
-            if (heightSlider != null) { heightSlider.minValue = 0.9f; heightSlider.maxValue = 1.1f; }
-            if (buildSlider != null) { buildSlider.minValue = 0.9f; buildSlider.maxValue = 1.1f; }
+            if (heightSlider != null) { heightSlider.minValue = MinScale; heightSlider.maxValue = MaxScale; }
+            if (buildSlider != null) { buildSlider.minValue = MinScale; buildSlider.maxValue = MaxScale; }
         }
 
         /// Pushes 'data' into the controls without firing their change events.
@@ -131,6 +137,9 @@ namespace Stranded.UI
             if (bootsStepper != null) bootsStepper.SetWithoutNotify(data.bootsIndex);
             if (hoodStepper != null) hoodStepper.SetWithoutNotify(data.hoodUp ? 1 : 0);
             if (shoulderPadStepper != null) shoulderPadStepper.SetWithoutNotify(data.shoulderPads ? 1 : 0);
+            if (bracersStepper != null) bracersStepper.SetWithoutNotify(data.bracers ? 1 : 0);
+            if (beltsStepper != null) beltsStepper.SetWithoutNotify(data.belts ? 1 : 0);
+            if (kneePadsStepper != null) kneePadsStepper.SetWithoutNotify(data.kneePads ? 1 : 0);
 
             if (skinTintGrid != null) skinTintGrid.Select(data.skinTintIndex, false);
             if (eyeColorGrid != null) eyeColorGrid.Select(data.eyeColorIndex, false);
@@ -155,16 +164,6 @@ namespace Stranded.UI
             data.characterName = data.characterName.Trim();
             PlayerAppearanceStore.Save(data);
             BeginRequested?.Invoke();
-        }
-
-        private void ShowTab(bool identity)
-        {
-            if (identityPanel != null) identityPanel.SetActive(identity);
-            if (appearancePanel != null) appearancePanel.SetActive(!identity);
-            if (identityTabButton != null && identityTabButton.image != null)
-                identityTabButton.image.color = identity ? tabActiveColor : tabInactiveColor;
-            if (appearanceTabButton != null && appearanceTabButton.image != null)
-                appearanceTabButton.image.color = identity ? tabInactiveColor : tabActiveColor;
         }
 
         private void Push() { if (preview != null) preview.Apply(data); }
