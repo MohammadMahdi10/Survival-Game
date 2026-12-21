@@ -11,7 +11,8 @@ public class PlayerStats : MonoBehaviour
     [Header("Health")]
     public float maxHealth = 100f;
     public float currentHealth = 100f;
-    public float healthGain = 2f;
+
+    public float healthGain = 1f;
 
     [Header("UI")]
     public GameObject gameOverUI;
@@ -19,18 +20,30 @@ public class PlayerStats : MonoBehaviour
     [Header("Stamina")]
     public float maxStamina = 100f;
     public float currentStamina = 100f;
-    public float staminaDrainRate = 10f;
-    public float staminaRegenRate = 10f;
-    public float staminaCooldownDuration = 3f;
 
-    public bool staminaCooldownReady;
-    private bool coroutineReady = false;
+    public float staminaGain = 10f;
+    public float staminaDrain = 10f;
+
+    public bool staminaGaining = false;
+
+    public float staminaCooldownDuration = 5f;
+    private float staminaRegenRate = 10f;
+    private bool staminaCooldownReady = false;
+    private Coroutine staminaCooldownCoroutine;
 
     [Header("Hunger")]
     public float maxHunger = 100f;
     public float currentHunger = 100f;
-    public float hungerDrain = 1f;
+
     public float hungerGain = 1f;
+    public float hungerDrain = 1f;
+
+    private float remainingHungerGain = 0f;
+    public bool hungerGaining = false;
+
+    public float hungerCooldownDuration = 10f;
+    private bool hungerCooldownReady = true;
+    private Coroutine hungerCooldownCoroutine;
 
     [Header("Combat")]
     public float damageReduction = 1f;
@@ -81,14 +94,7 @@ public class PlayerStats : MonoBehaviour
         baseHungerDrain = hungerDrain;
     }
 
-    /// Starts the coroutine that gradually drains the player's hunger.
-    private void Start()
-    {
-        StartCoroutine(StatDrain());
-    }
-
-    /// Updates the player's stats and UI every frame.
-    /// Applies hardcore and world difficulty settings and manages stamina consumption and regeneration.
+    // Updates the stats in time and adds a feed button
     private void Update()
     {
         if (dayNightManager != null && dayNightManager.hardcoreMode && !hardcoreStatsApplied) {
@@ -99,50 +105,95 @@ public class PlayerStats : MonoBehaviour
         UpdateStatBars();
 
         if (Input.GetKeyDown("q")){
-            StartCoroutine(hungerHealthRefill(10f));
+            GainHunger(20f);
         }
 
-        if (currentHunger <= 20f){
-            staminaRegenRate = 0;
-        }
-        else{
-            staminaRegenRate = 10f;
-        }
-
-        if (isDead) return;
-
-        if (!sprinting && !blocking)
+        if (currentHunger <= 20f)
         {
-            if (!coroutineReady){
-                StartCoroutine(StaminaCooldown(staminaCooldownDuration));
-                coroutineReady = true;
-            }
-
-            if (staminaCooldownReady){
-                RestoreStamina(staminaRegenRate * Time.deltaTime);
-            }
+            staminaRegenRate = 0f;
         }
-
-        else{
-            staminaCooldownReady = false;
-            if (coroutineReady){
-                StopCoroutine(StaminaCooldown(staminaCooldownDuration));
-                coroutineReady = false;
-            }
+        else
+        {
+            staminaRegenRate = staminaGain;
         }
+        UpdateStamina();
+        UpdateHunger();
+    }
 
-        // Calculates stamina consumption based on the player's current actions.
-        float drain = 0f;
+    //Calculates how stamina should be updated per frame as well as use a cooldown for regen
+    private void UpdateStamina()
+    {
+        float drainMultiplier = 0f;
 
         if (sprinting)
-            drain += staminaDrainRate;
+            drainMultiplier += 1f;
 
         if (blocking)
-            drain += staminaDrainRate;
+            drainMultiplier += 1f;
 
-        if (drain > 0f)
+        if (drainMultiplier > 0f)
         {
-            UseStamina(drain * Time.deltaTime);
+            staminaGaining = false;
+            staminaCooldownReady = false;
+
+            if (staminaCooldownCoroutine != null)
+            {
+                StopCoroutine(staminaCooldownCoroutine);
+                staminaCooldownCoroutine = null;
+            }
+
+            ChangeStamina(-staminaDrain * drainMultiplier * Time.deltaTime);
+
+            if (currentStamina <= 0f)
+            {
+                sprinting = false;
+                blocking = false;
+                damageReduction = 1f;
+            }
+        }
+        else
+        {
+            if (staminaCooldownCoroutine == null && !staminaCooldownReady)
+            {
+                staminaCooldownCoroutine = StartCoroutine(StaminaCooldown());
+            }
+
+            if (staminaCooldownReady && currentStamina < maxStamina)
+            {
+                staminaGaining = true;
+
+                ChangeStamina(staminaRegenRate * Time.deltaTime);
+            }
+            
+            else if (currentStamina >= maxStamina)
+            {
+                staminaGaining = false;
+            }
+        }
+    }
+
+    //Calculates how hunger should be updated per frame as well as use a cooldown for regen
+    private void UpdateHunger()
+    {
+        if (currentHunger == 0)
+        {
+            TakeDamage(Time.deltaTime);
+        }
+
+        if (hungerCooldownReady && !hungerGaining)
+        {
+            ChangeHunger(-hungerDrain * Time.deltaTime);
+        }
+        if (hungerGaining && remainingHungerGain > 0f)
+        {
+            ChangeHunger(hungerGain * Time.deltaTime);
+            remainingHungerGain -= hungerGain * Time.deltaTime;
+
+            if (remainingHungerGain <= 0f || currentHunger >= maxHunger)
+            {
+                hungerGaining = false;
+                remainingHungerGain = 0f;
+            }
         }
     }
 
@@ -159,30 +210,6 @@ public class PlayerStats : MonoBehaviour
     {
         blocking = active && currentStamina > 0f;
         damageReduction = blocking ? 0.1f : 1f;
-    }
-
-    /// Reduces the player's health when they take damage.
-    /// Causes the player to die when their health reaches zero.
-    public void TakeDamage(float amount)
-    {
-        if (isDead) return;
-
-        currentHealth = Mathf.Clamp(
-            currentHealth - (damageReduction * amount),
-            0f, maxHealth
-        );
-
-        if (currentHealth <= 0f)
-            Die();
-    }
-
-    /// Restores the player's health by the specified amount.
-    /// Prevents health from exceeding its maximum value.
-    public void Heal(float amount)
-    {
-        currentHealth = Mathf.Clamp(
-            currentHealth + amount, 0f, maxHealth
-        );
     }
 
     /// Handles the player's death.
@@ -229,27 +256,25 @@ public class PlayerStats : MonoBehaviour
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);
     }
 
-    /// Consumes the specified amount of stamina.
-    /// Returns false if the player does not have enough stamina.
-    public bool UseStamina(float amount)
-    {
-        if (currentStamina < amount)
-            return false;
 
-        currentStamina = Mathf.Clamp(
-            currentStamina - amount, 0f, maxStamina
-        );
-
-        return true;
-    }
-
-    /// Restores the player's stamina by the specified amount.
-    /// Prevents stamina from exceeding its maximum value.
-    public void RestoreStamina(float amount)
+    /// Changes the player's stamina by the specified amount.
+    /// Allows stamina to increase or decrease without exceeding its limits.
+    public void ChangeStamina(float amount)
     {
         currentStamina = Mathf.Clamp(
             currentStamina + amount, 0f, maxStamina
         );
+    }
+
+    // Creates a cooldown timer for stamina
+    private IEnumerator StaminaCooldown()
+    {
+        staminaCooldownReady = false;
+
+        yield return new WaitForSeconds(staminaCooldownDuration);
+
+        staminaCooldownReady = true;
+        staminaCooldownCoroutine = null;
     }
 
     /// Changes the player's hunger by the specified amount.
@@ -261,55 +286,100 @@ public class PlayerStats : MonoBehaviour
         );
     }
 
-    /// Gradually drains the player's hunger over time.
-    /// Continues reducing hunger once every second.
-    private IEnumerator StatDrain()
+    // Creates a cooldown timer for hunger
+    private IEnumerator HungerCooldown(float duration)
     {
-        while (true)
+        hungerCooldownReady = false;
+        yield return new WaitForSeconds(duration);
+        hungerCooldownReady = true;
+        hungerCooldownCoroutine = null;
+    }
+
+    // Adds hunger to the player and heals the player based on the hunger
+    public void GainHunger(float amount)
+    {
+        if (amount <= 0f)
+            return;
+
+        float actualGain = Mathf.Min(amount, maxHunger - currentHunger);
+
+        float healthAmount;
+
+        if (Mathf.Ceil(Mathf.Clamp(currentHunger+amount,0,maxHunger)) >= maxHunger)
         {
-            ChangeHunger(-hungerDrain);
-            yield return new WaitForSeconds(1f);
+            healthAmount = (actualGain/2f) + (currentHunger - actualGain);
         }
-    }
 
-    /// Creates a cooldown for the stamina
-    private IEnumerator StaminaCooldown(float cooldown)
-    {
-        staminaCooldownReady = false;
-        yield return new WaitForSeconds(cooldown);
-        staminaCooldownReady = true;
-    }
-
-    private IEnumerator HungerRefill(float hungerAmount)
-    {
-        for (int i = 0; i < hungerAmount; i++) 
+        else
         {
-            ChangeHunger(hungerGain);
-            yield return new WaitForSeconds(1f);
+            healthAmount = actualGain/2f;
         }
-    }
 
-    private IEnumerator HealthRefill(float healthAmount)
-    {
-        for (int i = 0; i < healthAmount; i++) 
+        if (actualGain > 0f)
         {
-            ChangeHunger(healthGain);
-            yield return new WaitForSeconds(1f);
-        }
-    }
+            remainingHungerGain += amount;
+            hungerGaining = true;
 
-    private IEnumerator hungerHealthRefill(float hungerAmount)
-    {
-        for (int i = 0; i < hungerAmount; i++) 
-        {
-            ChangeHunger(hungerGain);
-            if (currentHunger >= 95){
-                Heal(healthGain);
+            if (hungerCooldownCoroutine != null)
+            {
+                StopCoroutine(hungerCooldownCoroutine);
             }
-            else{
-                Heal(healthGain/2);
-            }
-            yield return new WaitForSeconds(1f);
+
+            hungerCooldownCoroutine = StartCoroutine(
+                HungerCooldown(hungerCooldownDuration)
+            );
+        }
+
+        Heal(healthAmount);
+    }
+
+    /// Changes the player's health by the specified amount.
+    /// Allows health to increase or decrease without exceeding its limits.
+    public void ChangeHealth(float amount)
+    {
+        currentHealth = Mathf.Clamp(
+            currentHealth + amount, 0f, maxHealth
+        );
+    }
+
+    // Calculates damage and take the damage from the player
+    public void TakeDamage(float amount)
+    {
+        if (isDead) return;
+
+        currentHealth = Mathf.Clamp(
+            currentHealth - (damageReduction * amount),
+            0f, maxHealth
+        );
+
+        if (currentHealth <= 0f)
+            Die();
+    }
+
+    // Starts the healing with amounts for the player.
+    public void Heal(float amount)
+    {
+        if (amount <= 0f)
+            return;
+
+        StartCoroutine(HealthGain(amount));
+    }
+
+    // Heals the player gradually.
+    private IEnumerator HealthGain(float healthAmount)
+    {
+        while (healthAmount > 0f && currentHealth < maxHealth)
+        {
+            float actualGain = Mathf.Min(
+                healthGain * Time.deltaTime,
+                healthAmount
+            );
+
+            ChangeHealth(actualGain);
+
+            healthAmount -= actualGain;
+
+            yield return null;
         }
     }
 
