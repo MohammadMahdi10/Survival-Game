@@ -20,6 +20,7 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     public bool PreparePlaySeed(int selectedSeed)
     {
         swampTreePlanned = false;
+        VillagePlanned = false;
         seed = selectedSeed;
         samplingReady = false;
         return InitialiseWorldSampling();
@@ -70,6 +71,161 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
     public Vector3 SwampTreePosition => swampTreePosition;
     public bool SwampTreePlanned => swampTreePlanned;
+
+    [Header("Desert Village")]
+    [SerializeField] private GameObject desertVillagePrefab;
+    [SerializeField, Min(0f)] private float villagePadding = 6f;
+    [SerializeField, Min(1f)] private float villageBlendWidth = 45f;
+    [SerializeField, Min(0f)] private float villageVegetationMargin = 12f;
+    [SerializeField] private float villageHeightOffset = 0f;
+
+    private float villageFlatRadius;
+    public float VillageFlatRadius => villageFlatRadius;
+    private Vector3 villageAnchorOffset;
+    private GameObject villageInstance;
+    public bool VillagePlanned { get; private set; }
+    public Vector3 VillagePosition { get; private set; }
+
+    private bool MeasureVillage(float sampleStep)
+    {
+        Transform root = desertVillagePrefab.transform;
+        Transform anchor = root.Find("DesertBossArena/ArenaCentre");
+        if (!anchor)
+        {
+            Debug.LogError("[Village] Add DesertBossArena/ArenaCentre to the prefab at ground level.", this);
+            return false;
+        }
+
+        villageAnchorOffset = anchor.position - root.position;
+        float maxSquared = 0f;
+        foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            if (renderer.transform.IsChildOf(anchor.parent)) continue;
+            Bounds box = renderer.localBounds;
+            Matrix4x4 matrix = renderer.transform.localToWorldMatrix;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 corner = new Vector3(
+                    (i & 1) == 0 ? box.min.x : box.max.x,
+                    (i & 2) == 0 ? box.min.y : box.max.y,
+                    (i & 4) == 0 ? box.min.z : box.max.z);
+                Vector3 delta = matrix.MultiplyPoint3x4(corner) - anchor.position;
+                maxSquared = Mathf.Max(maxSquared, delta.x * delta.x + delta.z * delta.z);
+            }
+        }
+        if (maxSquared <= 0f)
+        {
+            Debug.LogError("[Village] No building meshes found outside DesertBossArena.", this);
+            return false;
+        }
+        villageFlatRadius = Mathf.Sqrt(maxSquared) + villagePadding + 1.415f * sampleStep;
+        return true;
+    }
+
+    private bool VillageIsDesert(Vector2 p)
+    {
+        GetBiomeBlend(p.x, p.y, out _, out _, out float desert, out _);
+        return desert >= 0.995f;
+    }
+
+    private bool VillageSiteValid(Vector2 p, float outer)
+    {
+        if (IsNearPlainsBossMountain(p.x, p.y, outer) || !VillageIsDesert(p)) return false;
+        if (swampTreePlanned && Vector2.Distance(p, new Vector2(swampTreePosition.x, swampTreePosition.z))
+            < outer + swampTreeClearingRadius + swampTreeBlendWidth) return false;
+        int rings = Mathf.Max(1, Mathf.CeilToInt(outer / 8f));
+        for (int ring = rings; ring > 0; ring--)
+        {
+            float r = outer * ring / rings;
+            int count = Mathf.Max(12, Mathf.CeilToInt(2f * Mathf.PI * r / 8f));
+            for (int i = 0; i < count; i++)
+            {
+                float a = i * 2f * Mathf.PI / count;
+                Vector2 sample = p + r * new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                if (!VillageIsDesert(sample) || snowCaveGenerator.InApproach(sample)) return false;
+            }
+        }
+        return true;
+    }
+
+    public bool PlanDesertVillage(float playable, int chunkSize, int resolution,
+        Vector3 ship, Vector3 landingPoint, Vector3 cave, float shipSize)
+    {
+        VillagePlanned = false;
+        if (!desertVillagePrefab)
+        {
+            Debug.LogWarning("[Village] Assign Desert Village Prefab on Procedural Biome Generator.", this);
+            return false;
+        }
+        if (!MeasureVillage((float)chunkSize / (resolution - 1))) return false;
+        float outer = villageFlatRadius + Mathf.Max(villageBlendWidth, villageVegetationMargin);
+        var sites = new List<Vector2>();
+        int limit = Mathf.CeilToInt(playable / chunkSize);
+        for (int z = -limit; z < limit; z++)
+            for (int x = -limit; x < limit; x++)
+            {
+                Vector2 offset = new Vector2(x + .5f, z + .5f) * chunkSize;
+                float distance = offset.magnitude;
+                if (distance + outer > playable || distance < kingdomRadius + kingdomBlendWidth + outer) continue;
+                Vector2 p = worldCentre + offset;
+                if (Vector2.Distance(p, new Vector2(ship.x, ship.z)) < outer + Mathf.Max(shipSize, 100f)
+                    || Vector2.Distance(p, new Vector2(landingPoint.x, landingPoint.z)) < outer + 50f
+                    || Vector2.Distance(p, new Vector2(cave.x, cave.z)) < outer + 250f) continue;
+                sites.Add(p);
+            }
+
+        var rng = new System.Random(seed ^ 0x1D35E47);
+        for (int i = sites.Count - 1; i >= 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            Vector2 p = sites[j];
+            sites[j] = sites[i];
+            if (!VillageSiteValid(p, outer)) continue;
+            float h = SampleWorldHeight(p.x, p.y);
+            if (float.IsNaN(h) || float.IsInfinity(h)) continue;
+            VillagePosition = new Vector3(p.x, h, p.y);
+            VillagePlanned = true;
+            Debug.Log($"[Village] Seed {seed}, centre {VillagePosition}, flat radius {villageFlatRadius:F1}.", this);
+            return true;
+        }
+        Debug.LogError($"[Village] No safe desert site for radius {outer:F1}. Check prefab scale, ArenaCentre and stray meshes.", this);
+        return false;
+    }
+
+    private float FlattenVillage(float x, float z, float original)
+    {
+        Vector2 offset = new Vector2(x - VillagePosition.x, z - VillagePosition.z);
+        float outer = villageFlatRadius + villageBlendWidth;
+        if (offset.sqrMagnitude >= outer * outer) return original;
+        float t = Mathf.InverseLerp(villageFlatRadius, outer, offset.magnitude);
+        return Mathf.Lerp(VillagePosition.y - terrainBaseY, original, Mathf.SmoothStep(0f, 1f, t));
+    }
+
+    public bool InsideVillageClearing(Vector2 p)
+    {
+        if (!VillagePlanned) return false;
+        float r = villageFlatRadius + villageVegetationMargin;
+        return (p - new Vector2(VillagePosition.x, VillagePosition.z)).sqrMagnitude <= r * r;
+    }
+
+    public void SpawnDesertVillage(Terrain tile)
+    {
+        if (!VillagePlanned || !desertVillagePrefab || !tile) return;
+        if (villageInstance && villageInstance.transform.parent == tile.transform) return;
+        if (villageInstance)
+        {
+            villageInstance.SetActive(false);
+            Destroy(villageInstance);
+        }
+        Vector3 ground = VillagePosition;
+        ground.y = tile.SampleHeight(ground) + tile.transform.position.y + villageHeightOffset;
+        villageInstance = Instantiate(desertVillagePrefab, ground - villageAnchorOffset,
+            desertVillagePrefab.transform.localRotation);
+        villageInstance.transform.SetParent(tile.transform, true);
+        villageInstance.name = "GeneratedDesertVillage";
+        villageInstance.SetActive(true);
+        Debug.Log($"[Village] Loaded on {tile.name} at {ground}.", villageInstance);
+    }
 
     private enum Biome
     {
@@ -605,6 +761,7 @@ public class ProceduralBiomeGenerator : MonoBehaviour
             }
         }
 
+        if (VillagePlanned) localHeight = FlattenVillage(x, z, localHeight);
         return Mathf.Clamp(localHeight, 0f, tileExtent.y);
     }
 

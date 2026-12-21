@@ -48,6 +48,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private readonly HashSet<Vector2Int> decorated = new HashSet<Vector2Int>();
     private Vector2Int caveKey;
     private Vector2Int swampTreeKey;
+    private Vector2Int villageKey;
     private CharacterController controller;
     private Rigidbody playerBody;
     private float oldFogStart;
@@ -130,6 +131,12 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         if (generator.PlanSwampTree(playableRadius, ship.position))
         {
             swampTreeKey = Key(generator.SwampTreePosition);
+        }
+
+        if (generator.PlanDesertVillage(playableRadius, ChunkSize, HeightResolution,
+            ship.position, start, cave, crash.ShipFootprint))
+        {
+            villageKey = Key(generator.VillagePosition);
         }
 
         oldFogStart = RenderSettings.fogStartDistance;
@@ -220,6 +227,30 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
+    [ContextMenu("Visit Desert Village (Play Mode)")]
+    private void VisitDesertVillage()
+    {
+        if (!Application.isPlaying || !ready || !player || IsInsideCave || !generator.VillagePlanned)
+        {
+            Debug.LogWarning("[Village] Wait for world startup and use this outdoors with a planned village.", this);
+            return;
+        }
+        Vector3 destination = generator.VillagePosition;
+        Vector3 direction = new Vector3(centre.x - destination.x, 0f, centre.y - destination.z).normalized;
+        destination += direction * (generator.VillageFlatRadius - 4f);
+        Load(villageKey);
+        Terrain ground = Load(Key(destination));
+        float feet = controller && controller.enabled ? player.position.y - controller.bounds.min.y : 1f;
+        destination.y = ground.SampleHeight(destination) + ground.transform.position.y + Mathf.Max(0f, feet) + .3f;
+        bool resume = controller && controller.enabled;
+        if (resume) controller.enabled = false;
+        player.position = destination;
+        if (playerBody) playerBody.position = destination;
+        if (resume) controller.enabled = true;
+    }
+#endif
+
     private Vector2Int Key(Vector3 point)
     {
         return new Vector2Int(
@@ -289,6 +320,12 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         {
             tile.Flush();
             generator.SpawnSwampTree(tile);
+        }
+
+        if (generator.VillagePlanned && key == villageKey)
+        {
+            tile.Flush();
+            generator.SpawnDesertVillage(tile);
         }
 
         generator.Water.PopulateTile(tile, centre, playableRadius);

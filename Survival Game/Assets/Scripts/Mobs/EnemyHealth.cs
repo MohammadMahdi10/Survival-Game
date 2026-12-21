@@ -143,6 +143,7 @@ public class EnemyHealth : MonoBehaviour
 
         currentHealth -= finalDamage;
         GetComponentInParent<SwampBossPhase>()?.CheckHealth(currentHealth, maxHealth);
+        GetComponentInParent<DesertBossEncounter>()?.CheckStormHealth(currentHealth, maxHealth);
 
         Debug.Log(gameObject.name + " took " + finalDamage +
                   " damage. Health remaining: " + currentHealth);
