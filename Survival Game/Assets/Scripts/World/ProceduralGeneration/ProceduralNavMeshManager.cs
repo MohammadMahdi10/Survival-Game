@@ -32,10 +32,12 @@ public class ProceduralNavMeshManager : MonoBehaviour
     private int builtRadius;
     private ProceduralBiomeGenerator world;
     private int coverage;
+    private bool summitMode;
+    public bool SummitReady => built && instance.valid && summitMode && !streamer.IsInsideCave;
     public bool DesertBossDefeated { get; set; }
     public int NavigationAgentType => agentTypeID;
     public Transform VillagePlayer => streamer ? streamer.NavigationPlayer : null;
-    public bool VillageReady => built && instance.valid && coverage > 0 && !streamer.IsInsideCave;
+    public bool VillageReady => built && instance.valid && !summitMode && coverage > 0 && !streamer.IsInsideCave;
 
     private void OnEnable()
     {
@@ -80,6 +82,13 @@ public class ProceduralNavMeshManager : MonoBehaviour
                 next = village;
                 villageTiles = Mathf.CeilToInt(world.VillageFlatRadius / Step) + 2;
             }
+        }
+        bool summit = villageTiles == 0 && world && world.HasStormShrines &&
+            (world.SummitXZ - point).sqrMagnitude < 135f * 135f;
+        if (summit)
+        {
+            next = world.SummitXZ;
+            villageTiles = 5;
         }
         if (villageTiles == 0 && (coverage > 0 || !built ||
             Mathf.Abs(point.x - anchor.x) > Step || Mathf.Abs(point.y - anchor.y) > Step))
@@ -159,6 +168,7 @@ public class ProceduralNavMeshManager : MonoBehaviour
         previous.AddRange(desired);
         activeBounds = bounds;
         anchor = next;
+        summitMode = summit;
         coverage = villageTiles;
         builtRadius = radiusTiles;
         if (!built)

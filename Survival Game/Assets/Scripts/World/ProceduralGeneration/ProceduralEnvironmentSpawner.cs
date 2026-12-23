@@ -1433,6 +1433,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                 || Vector2.Distance(p, landing) < 5f
                 || Vector2.Distance(p, biomeGenerator.WorldCentre) > runtimeRadius
                 || biomeGenerator.SnowCave.InApproach(p)
+                || biomeGenerator.InShrineClearing(p)
+                || (biomeGenerator.HasStormShrines && (p - biomeGenerator.SummitXZ).sqrMagnitude < 130f * 130f)
                 || biomeGenerator.InsideVillageClearing(p)
                 || biomeGenerator.InsideSwampTreeClearing(p))
             {

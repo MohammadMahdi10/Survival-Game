@@ -228,6 +228,25 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     }
 
 #if UNITY_EDITOR
+    [ContextMenu("Visit Next Plains Shrine (Play Mode)")]
+    private void VisitShrine()
+    {
+        if (!Application.isPlaying || !ready || !player || IsInsideCave ||
+            !TryGetComponent(out PlainsGuardian guardian) || !guardian.TryDestination(out Vector3 destination))
+        {
+            Debug.LogWarning("[Plains] Use outdoors after startup, before the boss fight.", this);
+            return;
+        }
+        Terrain ground = Load(Key(destination));
+        float feet = controller && controller.enabled ? player.position.y - controller.bounds.min.y : 1f;
+        destination.y = ground.SampleHeight(destination) + ground.transform.position.y + Mathf.Max(0, feet) + .3f;
+        bool resume = controller && controller.enabled;
+        if (resume) controller.enabled = false;
+        player.position = destination;
+        if (playerBody) playerBody.position = destination;
+        if (resume) controller.enabled = true;
+    }
+
     [ContextMenu("Visit Desert Village (Play Mode)")]
     private void VisitDesertVillage()
     {

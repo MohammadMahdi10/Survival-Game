@@ -17,13 +17,32 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     public bool RandomSeedOnPlay => randomSeedOnPlay;
     [SerializeField] private bool randomSeedOnPlay = true;
 
+    private Vector3[] stormShrines;
+    public Vector2 SummitXZ => plainsCliffCentre;
+    public bool HasStormShrines => stormShrines != null;
+
+    public bool InShrineClearing(Vector2 p)
+    {
+        if (stormShrines == null) return false;
+        foreach (Vector3 s in stormShrines)
+        {
+            float dx = s.x - p.x, dz = s.z - p.y;
+            if (dx * dx + dz * dz < 144f) return true;
+        }
+        return false;
+    }
+
     public bool PreparePlaySeed(int selectedSeed)
     {
         swampTreePlanned = false;
         VillagePlanned = false;
         seed = selectedSeed;
         samplingReady = false;
-        return InitialiseWorldSampling();
+        stormShrines = null;
+        if (!InitialiseWorldSampling()) return false;
+        if (TryGetComponent(out PlainsGuardian guardian) && guardian.enabled)
+            stormShrines = guardian.Plan(plainsCliffCentre, seed, plainsCliffRadius + plainsCliffEdgeWidth);
+        return true;
     }
 
     public ProceduralCrashSpawn CrashSpawn => crashSpawn;
@@ -761,6 +780,16 @@ public class ProceduralBiomeGenerator : MonoBehaviour
             }
         }
 
+        if (HasStormShrines)
+        {
+            float dx = x - plainsCliffCentre.x, dz = z - plainsCliffCentre.y;
+            float d2 = dx * dx + dz * dz;
+            if (d2 < 175f * 175f)
+            {
+                float blendToSlope = Mathf.InverseLerp(130f, 175f, Mathf.Sqrt(d2));
+                localHeight = Mathf.Lerp(plainsCliffHeight, localHeight, Mathf.SmoothStep(0f, 1f, blendToSlope));
+            }
+        }
         if (VillagePlanned) localHeight = FlattenVillage(x, z, localHeight);
         return Mathf.Clamp(localHeight, 0f, tileExtent.y);
     }
