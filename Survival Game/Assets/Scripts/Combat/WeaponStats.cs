@@ -62,11 +62,11 @@ public class WeaponStats : MonoBehaviour
                 weaponStats = new Dictionary<ItemType, WeaponData>
                 {
                     [ItemType.BasicSword] = new WeaponData(
-                        10f, DamageType.Physical, 2.5f, 120f, 1f, false
+                        10f, DamageType.Ice, 2.5f, 120f, 1f, false
                     ),
 
                     [ItemType.FireSword] = new WeaponData(
-                        50f, DamageType.Fire ,3f, 120f, 1f, true
+                        20f, DamageType.Fire , 20f, 120f, 1f, true
                     ),
 
                     // [ItemType.Sword] = new WeaponData(
@@ -130,5 +130,43 @@ public class WeaponStats : MonoBehaviour
         }
 
         return damage;
+    }
+
+    public float TypeMultiplier(DamageType attackType, BiomeType defendType)
+    {    
+        if (attackType == DamageType.Fire && defendType == BiomeType.Ice)
+        {
+            return 2f;
+        }
+
+        else if (attackType == DamageType.Fire && defendType == BiomeType.Swamp)
+        {
+            return 0.5f;
+        }
+
+        else if (attackType == DamageType.Ice && defendType == BiomeType.Desert)
+        {
+            return 0.5f;
+        }
+
+        else if (attackType == DamageType.Ice && defendType == BiomeType.Swamp)
+        {
+            return 2f;
+        }
+
+        else if (attackType == DamageType.Water && defendType == BiomeType.Desert)
+        {
+            return 2f;
+        }
+
+        else if (attackType == DamageType.Water && defendType == BiomeType.Ice)
+        {
+            return 0.5f;
+        }
+
+        else
+        {
+            return 1f;
+        }
     }
 }

@@ -63,8 +63,6 @@ public class MeleeCombat : MonoBehaviour
 
             HashSet<EnemyHealth> hitEnemies = new HashSet<EnemyHealth>();
 
-            bool hitSomething = false;
-
             foreach (Collider hit in hits)
             {
                 EnemyHealth enemy = hit.GetComponentInParent<EnemyHealth>();
@@ -84,31 +82,14 @@ public class MeleeCombat : MonoBehaviour
                 if (angle > stats.damageArea / 2f)
                     continue;
 
-                hitSomething = true;
-
-                Debug.Log("Hit: " + enemy.name);
-
                 ApplyDamage(enemy, stats);
-            }
-
-            if (!hitSomething)
-            {
-                Debug.Log("Missed!");
             }
         }
     }
 
     void ApplyDamage(EnemyHealth enemy, WeaponData stats)
     {
-        float typeBonus = 1f;
- 
-        if (enemy.biomeType == BiomeType.Ice &&
-            stats.damageType == DamageType.Fire)
-        {
-            typeBonus = 2f;
-        }
-
-        float damage = stats.damageMultiplier * typeBonus;
+        float damage = stats.damageMultiplier * weaponStats.TypeMultiplier(stats.damageType, enemy.biomeType);
 
         if (dayNightManager != null &&
             dayNightManager.hardcoreMode)

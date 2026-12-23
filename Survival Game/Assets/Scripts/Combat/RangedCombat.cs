@@ -8,7 +8,7 @@ public class RangedCombat : MonoBehaviour
     public GameObject projectile;
     public WeaponStats weaponStats;
     public EquipmentManager equipment;
-    public float speed = 4;
+    public float speed;
     public float attackCooldownTime = 1f;
     private bool attackReady = true;
     public float maxChargeTime = 2f;
@@ -50,8 +50,10 @@ public class RangedCombat : MonoBehaviour
         GameObject p = Instantiate(projectile, Camera.position, Camera.rotation);
         Projectile projectileScript = p.GetComponent<Projectile>();
         projectileScript.damage = stats.damageMultiplier * Mathf.Max(0.25f, chargeTime/maxChargeTime);
+        projectileScript.weaponStats = weaponStats;
+        projectileScript.stats = stats;
         Rigidbody rb = p.GetComponent<Rigidbody>();
-        rb.velocity = Camera.forward * speed * Mathf.Max(0.25f, chargeTime/maxChargeTime);
+        rb.velocity = Camera.forward * stats.damageRange * Mathf.Max(0.25f, chargeTime/maxChargeTime);
     }
 
     private IEnumerator attackCooldown(float cooldown)
