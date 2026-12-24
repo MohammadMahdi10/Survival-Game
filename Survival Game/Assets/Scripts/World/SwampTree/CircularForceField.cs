@@ -23,11 +23,42 @@ public class CircularForceField : MonoBehaviour
 
     private void Start()
     {
+        if (barrier != null)
+            return;
+
         CreateBarrier();
         CreateCollisionBarrier();
 
         if (activateOnStart)
             Activate();
+    }
+
+    public void InitialiseBossField(
+        Material material,
+        float arenaRadius)
+    {
+        if (barrier != null)
+            return;
+
+        if (!material)
+        {
+            Debug.LogError(
+                "Missing boss force field material.",
+                this
+            );
+
+            return;
+        }
+
+        forceFieldMaterial = material;
+        radius = Mathf.Max(1f, arenaRadius);
+
+        activateOnStart = false;
+
+        CreateBarrier();
+        CreateCollisionBarrier();
+
+        Activate();
     }
 
     private void CreateBarrier()
@@ -175,5 +206,39 @@ public class CircularForceField : MonoBehaviour
         }
 
         collisionBarrier.SetActive(false);
+    }
+
+    public void BeginVictoryTransition()
+    {
+        if (animationRoutine != null)
+        {
+            StopCoroutine(animationRoutine);
+            animationRoutine = null;
+        }
+
+        if (collisionBarrier)
+            collisionBarrier.SetActive(false);
+    }
+
+    public void SetVictoryTransition(
+    float visibility,
+    float rotationSpeed)
+    {
+        if (!barrier || !runtimeMaterial)
+            return;
+
+        barrier.transform.Rotate(
+            Vector3.up,
+            rotationSpeed * Time.deltaTime,
+            Space.World
+        );
+
+        if (runtimeMaterial.HasProperty("_Visibility"))
+        {
+            runtimeMaterial.SetFloat(
+                "_Visibility",
+                Mathf.Clamp01(visibility)
+            );
+        }
     }
 }

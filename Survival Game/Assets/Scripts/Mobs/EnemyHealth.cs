@@ -142,6 +142,21 @@ public class EnemyHealth : MonoBehaviour
         }
 
         currentHealth -= finalDamage;
+
+        if (TryGetComponent<CrownBoss>(out var crown) &&
+           crown.AfterDamage(
+               ref currentHealth,
+               maxHealth,
+               hp =>
+               {
+                   currentHealth = hp;
+                   UpdateHealthUI();
+               },
+               Die))
+        {
+            return;
+        }
+
         GetComponentInParent<SwampBossPhase>()?.CheckHealth(currentHealth, maxHealth);
         GetComponentInParent<DesertBossEncounter>()?.CheckStormHealth(currentHealth, maxHealth);
         GetComponentInParent<PlainsPhaseLink>()?.CheckHealth(currentHealth, maxHealth);

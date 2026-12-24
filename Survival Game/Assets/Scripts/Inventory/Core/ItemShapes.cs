@@ -20,7 +20,7 @@ public static class ItemShapes
         [ItemType.BasicSword] = new[] { V(0, 0), V(0, 1), V(0, 2) },
         [ItemType.FireSword] = new[] { V(0, 0), V(0, 1), V(0, 2), V(1, 1) },
         [ItemType.WaterBucket] = new[] { V(0, 0), V(2, 0), V(0, 1), V(1, 1), V(2, 1) },
-        [ItemType.SpecialItem] = new[] { V(1, 0), V(0, 1), V(1, 1), V(2, 1), V(1, 2) },
+        [ItemType.SpecialItem] = new[] { V(0, 0) },
         [ItemType.RepairComponent] = new[] { V(1, 0), V(0, 1), V(1, 1), V(2, 1) },
         [ItemType.Mutton] = new[] { V(0, 0), V(0, 1), V(1, 1) },
     };

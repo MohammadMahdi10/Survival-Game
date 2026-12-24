@@ -144,4 +144,40 @@ public sealed class ElementStorm : MonoBehaviour
         mats.Clear(); warnings.Clear();
     }
     private void OnDestroy()=>StopStorm();
+
+    public void PrepareWarnings(Vector3 centre)
+    {
+        StopStorm();
+
+        root = new GameObject("Dragon Attack Warnings");
+
+        root.transform.position = centre;
+    }
+
+    public void SetVictoryTransition(
+    float visibility,
+    float spin)
+    {
+        foreach (Material mat in mats)
+        {
+            if (!mat)
+                continue;
+
+            if (mat.HasProperty("_VictoryFade"))
+            {
+                mat.SetFloat(
+                    "_VictoryFade",
+                    Mathf.Clamp01(visibility)
+                );
+            }
+
+            if (mat.HasProperty("_VictorySpin"))
+            {
+                mat.SetFloat(
+                    "_VictorySpin",
+                    spin
+                );
+            }
+        }
+    }
 }

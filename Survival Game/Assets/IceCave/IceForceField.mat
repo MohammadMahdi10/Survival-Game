@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_Name: IceForceField
+  m_Shader: {fileID: 4800000, guid: 731832cbc14545e38c219faea8b538c6, type: 3}
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 1
+  m_CustomRenderQueue: -1
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Opacity: 0.48
+    - _Scale: 1
+    - _Speed: 0.82
+    - _Veins: 0.85
+    - _Glow: 0.95
+    m_Colors:
+    - _Ice: {r: 0.065, g: 0.38, b: 0.68, a: 1}
+    - _Rime: {r: 0.53, g: 0.93, b: 1, a: 1}

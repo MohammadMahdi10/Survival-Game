@@ -97,6 +97,23 @@ public class ProceduralNavMeshManager : MonoBehaviour
         }
 
         int radiusTiles = Mathf.Max(tilesEachSide, villageTiles);
+        var fight = CrownBoss.ActiveFight;
+        if (fight)
+        {
+            summit = false;
+            villageTiles = 0;
+            next = fight.ArenaXZ;
+            radiusTiles = Mathf.Max(tilesEachSide, Mathf.CeilToInt(fight.ArenaRange / Step));
+        }
+        else if (KingdomGate.Preparing && KingdomGate.Preparing.arenaCentre)
+        {
+            var gate = KingdomGate.Preparing;
+            Vector3 centre = gate.arenaCentre.position;
+            next = new Vector2(centre.x, centre.z);
+            summit = false;
+            villageTiles = 0;
+            radiusTiles = Mathf.Max(tilesEachSide, Mathf.CeilToInt((gate.arenaRadius + 16f) / Step));
+        }
         float half = radiusTiles * Step;
         float margin = settings.agentRadius + CellSize * 4f;
         Vector2 padded = Vector2.one * (half + margin);
