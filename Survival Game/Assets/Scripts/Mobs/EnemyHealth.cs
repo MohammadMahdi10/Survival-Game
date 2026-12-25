@@ -1,6 +1,3 @@
-using System.Collections;
-using System.Collections.Generic;
-using Unity.Jobs;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -27,6 +24,7 @@ public class EnemyHealth : MonoBehaviour
 
     private float baseHealth;
     private float lastDifficulty = 1f;
+    private float stageHealthMultiplier = 1f;
 
     [Header("Drop")]
     public bool dropsItem;
@@ -101,7 +99,9 @@ public class EnemyHealth : MonoBehaviour
 
         float healthPercentage = currentHealth / maxHealth;
 
-        maxHealth = baseHealth * difficulty;
+        maxHealth = baseHealth *
+            difficulty *
+            stageHealthMultiplier;
         currentHealth = maxHealth * healthPercentage;
 
         lastDifficulty = difficulty;
@@ -219,6 +219,28 @@ public class EnemyHealth : MonoBehaviour
         {
             Destroy(gameObject);
         }
+    }
+
+    public float SetStageHealthMultiplier(float multiplier)
+    {
+        stageHealthMultiplier = Mathf.Max(0.01f, multiplier);
+
+        float difficulty = 1f;
+
+        if (scaleWithDifficulty && worldDifficultyManager != null)
+        {
+            difficulty = worldDifficultyManager.worldDifficulty;
+        }
+
+        lastDifficulty = difficulty;
+
+        maxHealth = baseHealth *
+                    difficulty *
+                    stageHealthMultiplier;
+
+        UpdateHealthUI();
+
+        return maxHealth;
     }
 
 }

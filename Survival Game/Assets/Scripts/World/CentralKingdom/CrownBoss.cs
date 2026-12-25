@@ -87,8 +87,6 @@ public sealed class CrownBoss : MonoBehaviour
     public float stageTwoDamageMultiplier = 1.10f;
     public float stageThreeDamageMultiplier = 1.35f;
 
-    private float startingMaxHealth;
-
     private float originalBiteDamage;
     private float originalClawDamage;
     private float originalHornDamage;
@@ -243,8 +241,6 @@ public sealed class CrownBoss : MonoBehaviour
         PrepareDragon();
 
         dragonCombat = GetComponent<NightmareCombat>();
-
-        startingMaxHealth = health.maxHealth;
 
         if (dragonCombat)
         {
@@ -412,9 +408,9 @@ public sealed class CrownBoss : MonoBehaviour
             ? stageTwoHealthMultiplier
             : stageThreeHealthMultiplier;
 
-        maxHealth = startingMaxHealth * healthMultiplier;
-
-        health.maxHealth = maxHealth;
+        maxHealth = health.SetStageHealthMultiplier(
+            healthMultiplier
+        );
 
         float timer = 0f;
         float duration = Mathf.Max(0.1f, regenerationDuration);

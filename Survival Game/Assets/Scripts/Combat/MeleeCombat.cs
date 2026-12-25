@@ -42,7 +42,9 @@ public class MeleeCombat : MonoBehaviour
     void DetectHit()
     {
 
-        WeaponData stats = weaponStats.GetStats(equipment.Equipped);
+        WeaponData stats = equipment.HasEquipped
+        ? weaponStats.GetStats(equipment.Equipped)
+        : null;
 
         // Allow unarmed attacks.
         if (stats == null)
