@@ -1,12 +1,6 @@
-using System.Collections;
-using System.Collections.Generic;
-using Unity.Jobs;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// Manages enemy health, damage and death.
-/// Handles elemental weaknesses, health bar updates, item drops
-/// and quest progression when bosses are defeated.
 public enum BiomeType
 {
     Plains,
@@ -24,6 +18,13 @@ public class EnemyHealth : MonoBehaviour
     [Header("Health Settings")]
     public float maxHealth = 100f;
     private float currentHealth;
+
+    [Header("Difficulty Scaling")]
+    [SerializeField] private bool scaleWithDifficulty;
+
+    private float baseHealth;
+    private float lastDifficulty = 1f;
+    private float stageHealthMultiplier = 1f;
 
     [Header("Drop")]
     public bool dropsItem;
@@ -51,7 +52,26 @@ public class EnemyHealth : MonoBehaviour
     public float MaxHealth => maxHealth;
     void Start()
     {
+        baseHealth = maxHealth;
         currentHealth = maxHealth;
+
+        if (scaleWithDifficulty)
+        {
+            if (worldDifficultyManager == null)
+                worldDifficultyManager = FindFirstObjectByType<WorldDifficultyManager>();
+
+            ApplyDifficultyScaling();
+        }
+
+        if (worldDifficultyManager == null)
+        {
+            worldDifficultyManager = FindFirstObjectByType<WorldDifficultyManager>();
+        }
+
+        if (questManager == null && (isMiniBoss || isFinalBoss))
+        {
+            questManager = FindFirstObjectByType<QuestManager>();
+        }
 
         if (healthFillImage != null)
         {
@@ -65,9 +85,34 @@ public class EnemyHealth : MonoBehaviour
         UpdateHealthUI();
     }
 
+    private void ApplyDifficultyScaling()
+    {
+        if (!scaleWithDifficulty ||
+            worldDifficultyManager == null ||
+            currentHealth <= 0f)
+            return;
+
+        float difficulty = worldDifficultyManager.worldDifficulty;
+
+        if (Mathf.Approximately(lastDifficulty, difficulty))
+            return;
+
+        float healthPercentage = currentHealth / maxHealth;
+
+        maxHealth = baseHealth *
+            difficulty *
+            stageHealthMultiplier;
+        currentHealth = maxHealth * healthPercentage;
+
+        lastDifficulty = difficulty;
+
+        UpdateHealthUI();
+    }
+
     void Update()
     {
-        if(barCanvas == null) return;
+        ApplyDifficultyScaling();
+        if (barCanvas == null) return;
 
         bool isDamaged = currentHealth < maxHealth;
         bool inRange = playerTransform == null ||
@@ -76,9 +121,6 @@ public class EnemyHealth : MonoBehaviour
         barCanvas.enabled = isDamaged && inRange;
     }
 
-    //Updates the health bar to reflect the enemy's remaining health.
-    //Uses a proportion of maximum health so the same UI works
-    //for enemies with different health values.
     void UpdateHealthUI()
     {
         if (healthFillImage != null)
@@ -87,11 +129,10 @@ public class EnemyHealth : MonoBehaviour
         }
     }
 
-    //Applies incoming damage and updates the enemy's health.
-    //Fire weapons deal extra damage to ice enemies to reward
-    //using the correct elemental weapon against their weakness.
     public void TakeDamage(float damage, ItemType weaponType = ItemType.BasicSword)
     {
+        if (currentHealth <= 0f) return;
+
         float finalDamage = damage;
 
         if (biomeType == BiomeType.Ice && weaponType == ItemType.FireSword)
@@ -102,6 +143,24 @@ public class EnemyHealth : MonoBehaviour
 
         currentHealth -= finalDamage;
 
+        if (TryGetComponent<CrownBoss>(out var crown) &&
+           crown.AfterDamage(
+               ref currentHealth,
+               maxHealth,
+               hp =>
+               {
+                   currentHealth = hp;
+                   UpdateHealthUI();
+               },
+               Die))
+        {
+            return;
+        }
+
+        GetComponentInParent<SwampBossPhase>()?.CheckHealth(currentHealth, maxHealth);
+        GetComponentInParent<DesertBossEncounter>()?.CheckStormHealth(currentHealth, maxHealth);
+        GetComponentInParent<PlainsPhaseLink>()?.CheckHealth(currentHealth, maxHealth);
+
         Debug.Log(gameObject.name + " took " + finalDamage +
                   " damage. Health remaining: " + currentHealth);
         UpdateHealthUI();
@@ -110,11 +169,16 @@ public class EnemyHealth : MonoBehaviour
         {
             Die();
         }
+        else if (TryGetComponent(out CaveEnemyAI caveEnemy))
+        {
+            caveEnemy.PlayHit();
+        }
+        else if (TryGetComponent(out SwampEnemyAI swampEnemy))
+        {
+            swampEnemy.PlayHit();
+        }
     }
 
-    //Handles enemy death, including quest updates and item drops.
-    //Defeating a mini-boss also increases world difficulty so
-    //subsequent encounters become more challenging.
     void Die() {
 
         Debug.Log("Enemy has died!");
@@ -124,7 +188,7 @@ public class EnemyHealth : MonoBehaviour
             }
 
             if (worldDifficultyManager != null) {
-                worldDifficultyManager.MiniBossDefeated();
+                worldDifficultyManager.MiniBossDefeated(biomeType);
             }
         }
 
@@ -136,8 +200,6 @@ public class EnemyHealth : MonoBehaviour
 
         if (dropsItem) {
 
-            //Disable colliders before spawning loot so it can
-            //appear near the enemy without colliding with its body.
             foreach (Collider c in GetComponentsInChildren<Collider>()) {
                 c.enabled = false;
             }
@@ -145,7 +207,40 @@ public class EnemyHealth : MonoBehaviour
             WorldPickup.DropNear(dropItem, transform.position, 0.5f);
         }
 
-        Destroy(gameObject);
+        if (TryGetComponent(out CaveEnemyAI caveEnemy))
+        {
+            caveEnemy.PlayDeath();
+        }
+        else if (TryGetComponent(out SwampEnemyAI swampEnemy))
+        {
+            swampEnemy.PlayDeath();
+        }
+        else
+        {
+            Destroy(gameObject);
+        }
+    }
+
+    public float SetStageHealthMultiplier(float multiplier)
+    {
+        stageHealthMultiplier = Mathf.Max(0.01f, multiplier);
+
+        float difficulty = 1f;
+
+        if (scaleWithDifficulty && worldDifficultyManager != null)
+        {
+            difficulty = worldDifficultyManager.worldDifficulty;
+        }
+
+        lastDifficulty = difficulty;
+
+        maxHealth = baseHealth *
+                    difficulty *
+                    stageHealthMultiplier;
+
+        UpdateHealthUI();
+
+        return maxHealth;
     }
 
 }

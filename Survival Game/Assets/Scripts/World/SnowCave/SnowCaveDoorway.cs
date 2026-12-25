@@ -1,6 +1,7 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using TMPro;
 
 public class SnowCaveDoorway : MonoBehaviour
 {
@@ -13,10 +14,43 @@ public class SnowCaveDoorway : MonoBehaviour
     private bool busy;
     private bool resumeStreaming;
 
+    private CanvasGroup loadingScreen;
+    private TMP_Text loadingText;
+    private float previousTimeScale;
+    private bool transitionPaused;
+    private float loadingStarted;
+
+    private Scene outdoorScene;
+    private Light outdoorSun;
+    private bool sunWasEnabled;
+
     public void Configure(Transform actor, ProceduralTerrainStreamer terrain)
     {
         player = actor;
         streamer = terrain;
+
+        GameObject screen = GameObject.Find("CaveLoadingScreen");
+
+        if (screen != null)
+        {
+            loadingScreen = screen.GetComponent<CanvasGroup>();
+            loadingText = screen.GetComponentInChildren<TMP_Text>(true);
+        }
+    }
+
+    private void LateUpdate()
+    {
+        if (exit == null || player == null || busy)
+            return;
+
+        if (SceneManager.GetActiveScene() != exit.gameObject.scene)
+            return;
+
+        exit.UpdateFog(player.position);
+        if (Time.frameCount % 120 == 0)
+        {
+            Debug.Log($"Cave Fog | Start: {RenderSettings.fogStartDistance} | End: {RenderSettings.fogEndDistance}");
+        }
     }
 
     private void OnTriggerEnter(Collider other)
@@ -36,7 +70,6 @@ public class SnowCaveDoorway : MonoBehaviour
     {
         if (!Application.CanStreamedLevelBeLoaded(SceneName))
         {
-            Debug.LogError("Create the ice cave using Tools > Snow Cave > Create Test Interior.", this);
             yield break;
         }
         busy = true;
@@ -45,6 +78,7 @@ public class SnowCaveDoorway : MonoBehaviour
         resumeStreaming = streamer != null && streamer.enabled;
         if (resumeStreaming)
             streamer.enabled = false;
+        yield return ShowLoading("Entering Ice Cavern...");
         yield return SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Additive);
         Scene scene = SceneManager.GetSceneByName(SceneName);
         foreach (GameObject root in scene.GetRootGameObjects())
@@ -55,15 +89,29 @@ public class SnowCaveDoorway : MonoBehaviour
         }
         if (exit == null || exit.arrival == null)
         {
-            Debug.LogError("IceBossCave needs an exit with an arrival marker.", this);
             yield return SceneManager.UnloadSceneAsync(scene);
             if (resumeStreaming)
                 streamer.enabled = true;
+            yield return HideLoading();
             busy = false;
             yield break;
         }
         exit.doorway = this;
+        outdoorScene = SceneManager.GetActiveScene();
+        outdoorSun = RenderSettings.sun;
+
+        if (outdoorSun != null)
+        {
+            sunWasEnabled = outdoorSun.enabled;
+            outdoorSun.enabled = false;
+        }
+
+        SceneManager.SetActiveScene(scene);
+        if (streamer != null)
+            streamer.SuspendOutdoorWorld();
+
         MovePlayer(exit.arrival.position, exit.arrival.rotation);
+        yield return HideLoading();
         busy = false;
     }
 
@@ -76,12 +124,109 @@ public class SnowCaveDoorway : MonoBehaviour
     private IEnumerator Leave()
     {
         busy = true;
+
+        yield return ShowLoading("Returning to the surface...");
+
         Scene scene = exit.gameObject.scene;
+
+        SceneManager.SetActiveScene(outdoorScene);
+
+        if (outdoorSun != null)
+        {
+            outdoorSun.enabled = sunWasEnabled;
+        }
+
+        if (streamer != null)
+            streamer.ResumeOutdoorWorld();
+
         MovePlayer(returnPoint, returnRotation);
+
         yield return SceneManager.UnloadSceneAsync(scene);
+
         exit = null;
+
         if (resumeStreaming)
             streamer.enabled = true;
+
+        yield return HideLoading();
+
+        busy = false;
+    }
+
+    private IEnumerator ShowLoading(string message)
+    {
+        previousTimeScale = Time.timeScale;
+        transitionPaused = true;
+        Time.timeScale = 0f;
+
+        if (loadingScreen == null)
+        {
+            yield break;
+        }
+
+        if (loadingText != null)
+            loadingText.text = message;
+
+        loadingScreen.blocksRaycasts = true;
+
+        while (loadingScreen.alpha < 1f)
+        {
+            loadingScreen.alpha = Mathf.MoveTowards(
+                loadingScreen.alpha, 1f, Time.unscaledDeltaTime * 2f
+            );
+
+            yield return null;
+        }
+
+        loadingStarted = Time.realtimeSinceStartup;
+        yield return null;
+    }
+
+    private IEnumerator HideLoading()
+    {
+        if (loadingScreen != null)
+        {
+            float remaining = 1.5f - (Time.realtimeSinceStartup - loadingStarted);
+
+            if (remaining > 0f)
+                yield return new WaitForSecondsRealtime(remaining);
+
+            while (loadingScreen.alpha > 0f)
+            {
+                loadingScreen.alpha = Mathf.MoveTowards(
+                    loadingScreen.alpha, 0f, Time.unscaledDeltaTime * 2f
+                );
+
+                yield return null;
+            }
+
+            loadingScreen.blocksRaycasts = false;
+        }
+
+        RestoreTime();
+    }
+
+    private void RestoreTime()
+    {
+        if (transitionPaused)
+        {
+            Time.timeScale = previousTimeScale;
+            transitionPaused = false;
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (!transitionPaused)
+            return;
+
+        if (loadingScreen != null)
+        {
+            loadingScreen.alpha = 0f;
+            loadingScreen.blocksRaycasts = false;
+        }
+
+        RestoreTime();
         busy = false;
     }
 
