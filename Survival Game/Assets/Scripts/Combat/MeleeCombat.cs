@@ -49,7 +49,7 @@ public class MeleeCombat : MonoBehaviour
         // Allow unarmed attacks.
         if (stats == null)
         {
-            stats = new WeaponData(1, DamageType.Physical, 1f, 90f, 1f, false);
+            stats = new WeaponData(1, DamageType.Physical, 2.2f, 120f, 0.2f, false);
         }
 
         if (!stats.isRanged)

@@ -477,17 +477,31 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 #endif
     }
 
-    [ContextMenu("Generate World")]
-    public void GenerateWorld()
+    private void Awake()
     {
-        if (Application.isPlaying && TryGetComponent(out ProceduralTerrainStreamer streamer)
-            && streamer.isActiveAndEnabled)
+        if (Stranded.Core.GameSession.HasSeed)
         {
-            Debug.LogWarning("Generate World is an Edit Mode preview while streaming is enabled.", this);
-            return;
+            seed = Stranded.Core.GameSession.Seed;
         }
-        if (!Application.isPlaying)
-        {
+    }
+
+    [ContextMenu("Generate World")]
+        public void GenerateWorld()
+            {
+                if (Stranded.Core.GameSession.HasSeed)
+                {
+                    seed = Stranded.Core.GameSession.Seed;
+                }
+
+                if (Application.isPlaying && TryGetComponent(out ProceduralTerrainStreamer streamer)
+                    && streamer.isActiveAndEnabled)
+                {
+                    Debug.LogWarning("Generate World is an Edit Mode preview while streaming is enabled.", this);
+                    return;
+                }
+
+            if (!Application.isPlaying)
+                {
             Terrain[] playableTerrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
             bool needsResize = false;
@@ -655,8 +669,17 @@ public class ProceduralBiomeGenerator : MonoBehaviour
         }
     }
 
-    private bool InitialiseWorldSampling()
-    {
+
+    /// Initialises terrain sampling using the existing world settings.
+    /// Reconstructs the biome order, noise offsets and world centre
+    /// so distant terrain can generate without regenerating the main tiles.
+    private bool InitialiseWorldSampling() {
+
+        if (Stranded.Core.GameSession.HasSeed)
+        {
+            seed = Stranded.Core.GameSession.Seed;
+        }
+
         Terrain[] terrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
         float minX = float.PositiveInfinity;
