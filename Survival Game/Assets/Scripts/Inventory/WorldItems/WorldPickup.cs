@@ -11,6 +11,8 @@ public class WorldPickup : MonoBehaviour
     public static float DespawnDistance = 30f;
 
     public ItemType type;
+    public float collectableFrom;
+    public bool IsCollectable => Time.time >= collectableFrom;
 
     private Transform label;
     private float nextCheck;
@@ -68,14 +70,14 @@ public class WorldPickup : MonoBehaviour
         Destroy(cube.GetComponent<Collider>());
         cube.transform.SetParent(root.transform, false);
         cube.transform.localScale = Vector3.one * 0.4f;
-        cube.GetComponent<Renderer>().material.color = ItemShapes.GetColor(type);
+        cube.GetComponent<Renderer>().material.color = ItemInfo.GetColor(type);
 
         var labelGo = new GameObject("Label");
         labelGo.transform.SetParent(root.transform, false);
         labelGo.transform.localPosition = new Vector3(0f, 0.55f, 0f);
 
         var text = labelGo.AddComponent<TextMeshPro>();
-        text.text = ItemShapes.GetName(type);
+        text.text = ItemInfo.GetName(type);
         text.fontSize = 2f;
         text.alignment = TextAlignmentOptions.Center;
         text.color = Color.white;
@@ -92,7 +94,7 @@ public class WorldPickup : MonoBehaviour
     /// Spawns an item at a random position near the specified point.
     /// Uses a downward raycast to place the item on the ground,
     /// helping prevent it from appearing underground or floating.
-    public static WorldPickup DropNear(ItemType type, Vector3 center, float radius)
+    public static WorldPickup DropNear(ItemType type, Vector3 center, float radius, float pickupDelay = 0f)
     {
         Vector2 offset = Random.insideUnitCircle * radius;
         Vector3 start = center + new Vector3(offset.x, 2f, offset.y);
@@ -102,6 +104,8 @@ public class WorldPickup : MonoBehaviour
                             QueryTriggerInteraction.Ignore))
             pos = hit.point;
 
-        return Spawn(type, pos + Vector3.up * 0.2f);
+        var pickup = Spawn(type, pos + Vector3.up * 0.2f);
+        pickup.collectableFrom = Time.time + pickupDelay;
+        return pickup;
     }
 }

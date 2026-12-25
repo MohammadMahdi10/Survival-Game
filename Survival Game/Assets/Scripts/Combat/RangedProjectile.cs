@@ -4,7 +4,10 @@ public class Projectile : MonoBehaviour
 {
     private Rigidbody rb;
 
-    public float damage = 25f;
+    public float damage;
+    public WeaponStats weaponStats;
+    public WeaponData stats;
+
 
     void Start()
     {
@@ -25,7 +28,7 @@ public class Projectile : MonoBehaviour
 
         if (enemy != null)
         {
-            enemy.TakeDamage(damage);
+            enemy.TakeDamage(weaponStats.TypeMultiplier(stats.damageType, enemy.biomeType) * damage);
         }
 
         Destroy(gameObject);

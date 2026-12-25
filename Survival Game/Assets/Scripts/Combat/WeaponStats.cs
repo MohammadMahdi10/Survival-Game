@@ -7,7 +7,8 @@ public enum DamageType
 {
     Physical,
     Fire,
-    Water
+    Water,
+    Ice,
 }
 
 /// Stores a weapon's damage values and damage type.
@@ -19,13 +20,17 @@ public class WeaponData
     public DamageType damageType;
     public float damageRange;
     public float damageArea;
+    public float attackCooldown;
+    public bool isRanged;
 
-    public WeaponData(float damageMultiplier, DamageType damageType, float damageRange, float damageArea)
+    public WeaponData(float damageMultiplier, DamageType damageType, float damageRange, float damageArea, float attackCooldown, bool isRanged)
     {
         this.damageMultiplier = damageMultiplier;
         this.damageType = damageType;
         this.damageRange = damageRange;
         this.damageArea = damageArea;
+        this.attackCooldown = attackCooldown;
+        this.isRanged = isRanged;
     }
 
     /// Calculates the weapon's total damage using its base damage and multiplier.
@@ -57,12 +62,36 @@ public class WeaponStats : MonoBehaviour
                 weaponStats = new Dictionary<ItemType, WeaponData>
                 {
                     [ItemType.BasicSword] = new WeaponData(
-                        10f, DamageType.Physical, 3f, 120f
+                        10f, DamageType.Ice, 2.5f, 120f, 1f, false
                     ),
 
                     [ItemType.FireSword] = new WeaponData(
-                        10f, DamageType.Fire ,3f, 120f
+                        20f, DamageType.Fire , 20f, 120f, 1f, true
                     ),
+
+                    // [ItemType.Sword] = new WeaponData(
+                    //     12f, DamageType.Physical ,2.5f, 90f, 1f
+                    // ),
+
+                    // [ItemType.Dagger] = new WeaponData(
+                    //     3f, DamageType.Physical ,2f, 30f, 0.25f
+                    // ),
+
+                    // [ItemType.Katatna] = new WeaponData(
+                    //     6f, DamageType.Physical ,3f, 120f, 0.5f
+                    // ),
+
+                    // [ItemType.Scythe] = new WeaponData(
+                    //     6f, DamageType.Physical ,3.5f, 180f, 1.5f
+                    // ),
+
+                    // [ItemType.Cleaver] = new WeaponData(
+                    //     18f, DamageType.Physical ,3f, 150f, 3f
+                    // ),
+
+                    // [ItemType.BattleAxe] = new WeaponData(
+                    //     6f, DamageType.Physical ,4f, 90f, 1.5f
+                    // )
                 };
             }
 
@@ -101,5 +130,43 @@ public class WeaponStats : MonoBehaviour
         }
 
         return damage;
+    }
+
+    public float TypeMultiplier(DamageType attackType, BiomeType defendType)
+    {    
+        if (attackType == DamageType.Fire && defendType == BiomeType.Ice)
+        {
+            return 2f;
+        }
+
+        else if (attackType == DamageType.Fire && defendType == BiomeType.Swamp)
+        {
+            return 0.5f;
+        }
+
+        else if (attackType == DamageType.Ice && defendType == BiomeType.Desert)
+        {
+            return 0.5f;
+        }
+
+        else if (attackType == DamageType.Ice && defendType == BiomeType.Swamp)
+        {
+            return 2f;
+        }
+
+        else if (attackType == DamageType.Water && defendType == BiomeType.Desert)
+        {
+            return 2f;
+        }
+
+        else if (attackType == DamageType.Water && defendType == BiomeType.Ice)
+        {
+            return 0.5f;
+        }
+
+        else
+        {
+            return 1f;
+        }
     }
 }

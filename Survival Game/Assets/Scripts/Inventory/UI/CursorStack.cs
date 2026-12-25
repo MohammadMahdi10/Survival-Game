@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+/// The stack the player is "holding" on the mouse while the E menu is open.
+/// It is shared by the Inventory and Crafting pages, so one script owns it and
+/// a stack picked up on one page can be carried to the other.
+/// Sits on the menu root, so closing the menu returns the held items.
+public class CursorStack : MonoBehaviour
+{
+    [SerializeField] private GridInventory inventory;
+    [SerializeField] private Transform player;
+    [SerializeField] private float slotSize = 90f;
+    [SerializeField] private float dropDistance = 3f;
+
+    public ItemStack Held { get; private set; }
+    public event Action Changed;
+
+    private RectTransform ghostRect;
+    private InventorySlotUI ghostSlot;
+    private readonly List<RectTransform> safeAreas = new();
+    private readonly List<RaycastResult> hits = new();
+    private bool quitting;
+
+    private void OnApplicationQuit() => quitting = true;
+
+    /// Pages register their slot areas so clicks in the gaps between slots
+    /// are never mistaken for "clicked outside the menu".
+    public void AddSafeArea(RectTransform area)
+    {
+        if (!safeAreas.Contains(area)) safeAreas.Add(area);
+    }
+
+    public void SetHeld(ItemStack stack)
+    {
+        Held = stack;
+        RefreshGhost();
+        Changed?.Invoke();
+    }
+
+    /// Closing the menu must never destroy items: they go back into the
+    /// inventory, or onto the ground if it is full.
+    private void OnDisable()
+    {
+        if (quitting || Held.IsEmpty) return;
+
+        if (!inventory.TryAddItem(Held.type, Held.count))
+            DropItems(Held.type, Held.count);
+        SetHeld(ItemStack.Empty);
+    }
+
+    private void Update()
+    {
+        if (Held.IsEmpty) return;
+        var mouse = Mouse.current;
+        if (mouse == null) return;
+
+        Vector2 screen = mouse.position.ReadValue();
+        MoveGhost(screen);
+
+        // Pressing on empty space (not a slot or button) throws items away.
+        // Left drops the whole stack, right drops a single item.
+        bool left = mouse.leftButton.wasPressedThisFrame;
+        bool right = mouse.rightButton.wasPressedThisFrame;
+        if ((left || right) && !OverMenuUI(screen))
+        {
+            int amount = left ? Held.count : 1;
+            DropItems(Held.type, amount);
+
+            ItemStack remaining = Held;
+            remaining.count -= amount;
+            SetHeld(remaining.count <= 0 ? ItemStack.Empty : remaining);
+        }
+    }
+
+    private bool OverMenuUI(Vector2 screen)
+    {
+        foreach (var area in safeAreas)
+            if (RectTransformUtility.RectangleContainsScreenPoint(area, screen, null)) return true;
+
+        if (EventSystem.current == null) return false;
+        var data = new PointerEventData(EventSystem.current) { position = screen };
+        hits.Clear();
+        EventSystem.current.RaycastAll(data, hits);
+        foreach (var hit in hits)
+            if (hit.gameObject.GetComponentInParent<Selectable>() != null) return true; // tabs, buttons
+        return false;
+    }
+
+    /// Drops items in front of the player, beyond the auto-pickup radius and with a
+    /// short collect delay, so they are not scooped straight back up.
+    public void DropItems(ItemType type, int amount)
+    {
+        Vector3 centre = player.position + player.forward * dropDistance;
+        for (int i = 0; i < amount; i++)
+            WorldPickup.DropNear(type, centre, 0.7f, 1.5f);
+    }
+
+    // The ghost has its own Canvas so it draws above every panel; otherwise a
+    // carried stack disappears behind other panels (which playtesters hit).
+    private void EnsureGhost()
+    {
+        if (ghostRect != null) return;
+
+        var go = new GameObject("CursorStack", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
+        go.transform.SetParent(transform, false);
+
+        var canvas = go.GetComponent<Canvas>();
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = 50;
+        go.GetComponent<CanvasGroup>().blocksRaycasts = false;
+
+        ghostRect = (RectTransform)go.transform;
+        ghostRect.anchorMin = ghostRect.anchorMax = ghostRect.pivot = new Vector2(0.5f, 0.5f);
+        ghostRect.sizeDelta = new Vector2(slotSize, slotSize);
+
+        ghostSlot = InventorySlotUI.Create(ghostRect, slotSize, -1, false);
+        ((RectTransform)ghostSlot.transform).anchoredPosition = Vector2.zero;
+    }
+
+    private void RefreshGhost()
+    {
+        EnsureGhost();
+        ghostRect.gameObject.SetActive(!Held.IsEmpty);
+        if (Held.IsEmpty) return;
+
+        ghostSlot.SetStack(Held);
+        if (Mouse.current != null) MoveGhost(Mouse.current.position.ReadValue());
+    }
+
+    private void MoveGhost(Vector2 screen)
+    {
+        RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform, screen, null, out Vector2 local);
+        ghostRect.localPosition = local;
+    }
+}
