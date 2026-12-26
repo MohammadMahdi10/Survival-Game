@@ -27,6 +27,12 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private Vector2 centre;
     private Transform chunkRoot;
     private bool ready;
+
+    [Header("Cave Optimisation")]
+    [SerializeField] private GameObject[] outdoorObjects;
+
+    private readonly List<GameObject> suspendedObjects = new List<GameObject>();
+    public bool IsInsideCave { get; private set; }
     public bool WorldReady => ready;
     public Transform NavigationPlayer => player;
     public Vector2 NavigationCentre => centre;
@@ -41,6 +47,8 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private readonly Dictionary<Vector2Int, GameObject> scenery = new Dictionary<Vector2Int, GameObject>();
     private readonly HashSet<Vector2Int> decorated = new HashSet<Vector2Int>();
     private Vector2Int caveKey;
+    private Vector2Int swampTreeKey;
+    private Vector2Int villageKey;
     private CharacterController controller;
     private Rigidbody playerBody;
     private float oldFogStart;
@@ -119,6 +127,17 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         Vector2Int shipKey = Key(ship.position);
         Vector2Int playerKey = Key(start);
         caveKey = Key(cave);
+
+        if (generator.PlanSwampTree(playableRadius, ship.position))
+        {
+            swampTreeKey = Key(generator.SwampTreePosition);
+        }
+
+        if (generator.PlanDesertVillage(playableRadius, ChunkSize, HeightResolution,
+            ship.position, start, cave, crash.ShipFootprint))
+        {
+            villageKey = Key(generator.VillagePosition);
+        }
 
         oldFogStart = RenderSettings.fogStartDistance;
         oldFogEnd = RenderSettings.fogEndDistance;
@@ -208,6 +227,49 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         }
     }
 
+#if UNITY_EDITOR
+    [ContextMenu("Visit Next Plains Shrine (Play Mode)")]
+    private void VisitShrine()
+    {
+        if (!Application.isPlaying || !ready || !player || IsInsideCave ||
+            !TryGetComponent(out PlainsGuardian guardian) || !guardian.TryDestination(out Vector3 destination))
+        {
+            Debug.LogWarning("[Plains] Use outdoors after startup, before the boss fight.", this);
+            return;
+        }
+        Terrain ground = Load(Key(destination));
+        float feet = controller && controller.enabled ? player.position.y - controller.bounds.min.y : 1f;
+        destination.y = ground.SampleHeight(destination) + ground.transform.position.y + Mathf.Max(0, feet) + .3f;
+        bool resume = controller && controller.enabled;
+        if (resume) controller.enabled = false;
+        player.position = destination;
+        if (playerBody) playerBody.position = destination;
+        if (resume) controller.enabled = true;
+    }
+
+    [ContextMenu("Visit Desert Village (Play Mode)")]
+    private void VisitDesertVillage()
+    {
+        if (!Application.isPlaying || !ready || !player || IsInsideCave || !generator.VillagePlanned)
+        {
+            Debug.LogWarning("[Village] Wait for world startup and use this outdoors with a planned village.", this);
+            return;
+        }
+        Vector3 destination = generator.VillagePosition;
+        Vector3 direction = new Vector3(centre.x - destination.x, 0f, centre.y - destination.z).normalized;
+        destination += direction * (generator.VillageFlatRadius - 4f);
+        Load(villageKey);
+        Terrain ground = Load(Key(destination));
+        float feet = controller && controller.enabled ? player.position.y - controller.bounds.min.y : 1f;
+        destination.y = ground.SampleHeight(destination) + ground.transform.position.y + Mathf.Max(0f, feet) + .3f;
+        bool resume = controller && controller.enabled;
+        if (resume) controller.enabled = false;
+        player.position = destination;
+        if (playerBody) playerBody.position = destination;
+        if (resume) controller.enabled = true;
+    }
+#endif
+
     private Vector2Int Key(Vector3 point)
     {
         return new Vector2Int(
@@ -272,7 +334,21 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         tile.allowAutoConnect = false;
         tile.materialTemplate = source.materialTemplate;
         generator.FillTerrainTile(tile);
+
+        if (generator.SwampTreePlanned && key == swampTreeKey)
+        {
+            tile.Flush();
+            generator.SpawnSwampTree(tile);
+        }
+
+        if (generator.VillagePlanned && key == villageKey)
+        {
+            tile.Flush();
+            generator.SpawnDesertVillage(tile);
+        }
+
         generator.Water.PopulateTile(tile, centre, playableRadius);
+
         if (key == caveKey)
         {
             generator.SnowCave.ShowStreamedEntrance(tile);
@@ -313,7 +389,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
 
     private void Update()
     {
-        if (!ready || player == null)
+        if (!ready || player == null || IsInsideCave)
         {
             return;
         }
@@ -512,6 +588,49 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             Destroy(tile.terrainData);
             Destroy(tile.gameObject);
         }
+    }
+
+    public void SuspendOutdoorWorld()
+    {
+        if (IsInsideCave)
+            return;
+
+        IsInsideCave = true;
+
+        if (outdoorObjects != null)
+        {
+            foreach (GameObject obj in outdoorObjects)
+            {
+                if (obj != null && obj.activeSelf)
+                {
+                    suspendedObjects.Add(obj);
+                    obj.SetActive(false);
+                }
+            }
+        }
+
+        if (chunkRoot != null)
+            chunkRoot.gameObject.SetActive(false);
+    }
+
+    public void ResumeOutdoorWorld()
+    {
+        if (!IsInsideCave)
+            return;
+
+        if (chunkRoot != null)
+            chunkRoot.gameObject.SetActive(true);
+
+        foreach (GameObject obj in suspendedObjects)
+        {
+            if (obj != null)
+                obj.SetActive(true);
+        }
+
+        suspendedObjects.Clear();
+        IsInsideCave = false;
+
+        Physics.SyncTransforms();
     }
 
     private void OnDestroy()

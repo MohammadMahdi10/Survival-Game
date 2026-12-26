@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
 using System;
+using UnityEngine.SceneManagement;
 
 /// Handles the day and night cycle.
 /// Updates the time, lighting, sky colours, and UI while enabling hardcore mode on the third day.
 public class DayNightManager : MonoBehaviour
-{
+{   
     [Header("Time Settings")]
     public float dayDurationInSeconds = 120f;
 
@@ -58,6 +59,20 @@ public class DayNightManager : MonoBehaviour
     /// Blends the ambient lighting and camera background between day and night colours.
     private void UpdateLightingAndSky()
     {
+        if (SceneManager.GetActiveScene().name == "IceBossCave")
+        {
+            if (directionalSun != null)
+                directionalSun.intensity = 0f;
+
+            if (Camera.main != null)
+            {
+                Camera.main.clearFlags = CameraClearFlags.SolidColor;
+                Camera.main.backgroundColor = new Color(0.015f, 0.035f, 0.065f);
+            }
+
+            return;
+        }
+
         float timePercent = currentTimeOfDay / 24f;
 
         if (directionalSun != null)

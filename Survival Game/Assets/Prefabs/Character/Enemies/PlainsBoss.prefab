@@ -320,7 +320,7 @@ NavMeshAgent:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 5908341802503165038}
-  m_Enabled: 1
+  m_Enabled: 0
   m_AgentTypeID: 0
   m_Radius: 0.5
   m_Speed: 3.5
@@ -356,6 +356,9 @@ MonoBehaviour:
   swordTransform: {fileID: 0}
   animator: {fileID: 0}
   worldDifficultyManager: {fileID: 0}
+  bossDisplayName: Mini Boss
+  healthBarRange: 25
+  healthBarHideBuffer: 3
 --- !u!114 &8475801376183019457
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -368,11 +371,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3f9c4edbfeb09434d9ec47e76d64a88d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  biomeType: 1
+  biomeType: 0
   maxHealth: 100
+  scaleWithDifficulty: 1
   dropsItem: 1
   dropItem: 6
   healthFillImage: {fileID: 629382696072821213}
+  healthBarShowDistance: 20
   isMiniBoss: 1
   isFinalBoss: 0
   worldDifficultyManager: {fileID: 0}

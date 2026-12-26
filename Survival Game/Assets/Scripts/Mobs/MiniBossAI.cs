@@ -37,6 +37,30 @@ public class MiniBossAI : MonoBehaviour
 
     private NavMeshAgent agent;
     private Vector3 lastDestination;
+    private Transform desertVillage;
+
+    public void ConfigureDesertFight(Transform target, Transform village, float range)
+    {
+        desertVillage = village;
+        playerTarget = target;
+        detectionRange = Mathf.Max(detectionRange, range);
+        healthBarRange = Mathf.Max(healthBarRange, range);
+    }
+
+    private bool VillageWallBetween()
+    {
+        if (!desertVillage || !playerTarget) return false;
+        Vector3 origin = transform.position + Vector3.up;
+        Vector3 delta = playerTarget.position + Vector3.up * .8f - origin;
+        if (delta.sqrMagnitude < .001f) return false;
+        foreach (var hit in Physics.RaycastAll(origin, delta.normalized, delta.magnitude,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.transform.IsChildOf(desertVillage) && !hit.transform.IsChildOf(transform))
+                return true;
+        }
+        return false;
+    }
 
     /// Initialises the NavMesh agent and finds the player if no
     /// target has been assigned, allowing the boss to track the player.
@@ -93,7 +117,7 @@ public class MiniBossAI : MonoBehaviour
             return;
         }
 
-        if (horizontalDistance > attackRange)
+        if (horizontalDistance > attackRange || VillageWallBetween())
         {
             ChaseTarget();
             UpdateAnimator(true);
@@ -117,7 +141,7 @@ public class MiniBossAI : MonoBehaviour
 
         if (distance <= healthBarRange)
         {
-            BossHealthBarUI.Instance.Show(enemyHealth, bossDisplayName);
+            if (BossHealthBarUI.Instance != null) BossHealthBarUI.Instance.Show(enemyHealth, bossDisplayName);
         }
         else if (distance > healthBarRange + healthBarHideBuffer)
         {
@@ -166,12 +190,13 @@ public class MiniBossAI : MonoBehaviour
 
     public void HitPlayer()
     {
+        if (VillageWallBetween()) return;
         if (playerTarget == null) return;
 
         float distance = Vector3.Distance(transform.position, playerTarget.position);
         if (distance <= attackRange + 1.0f)
         {
-            PlayerStats stats = playerTarget.GetComponent<PlayerStats>();
+            PlayerStats stats = playerTarget.GetComponentInParent<PlayerStats>();
             if (stats != null)
             {
                 float difficulty = worldDifficultyManager != null ? worldDifficultyManager.worldDifficulty : 1f;
@@ -208,9 +233,14 @@ public class MiniBossAI : MonoBehaviour
         }
         agent.isStopped = false;
 
-        if (Vector3.Distance(lastDestination, playerTarget.position) > 0.5f)
+        if (Vector3.Distance(lastDestination, playerTarget.position) > 0.5f || (desertVillage && !agent.hasPath && !agent.pathPending))
         {
-            if (NavMesh.SamplePosition(playerTarget.position, out NavMeshHit hit, 5f, agent.areaMask))
+            NavMeshQueryFilter filter = new NavMeshQueryFilter
+            {
+                agentTypeID = agent.agentTypeID,
+                areaMask = agent.areaMask
+            };
+            if (NavMesh.SamplePosition(playerTarget.position, out NavMeshHit hit, 5f, filter))
             {
                 agent.SetDestination(hit.position);
                 lastDestination = hit.position;

@@ -30,10 +30,19 @@ public class ProceduralNavMeshManager : MonoBehaviour
     private float lastMilliseconds;
     private bool built;
     private int builtRadius;
+    private ProceduralBiomeGenerator world;
+    private int coverage;
+    private bool summitMode;
+    public bool SummitReady => built && instance.valid && summitMode && !streamer.IsInsideCave;
+    public bool DesertBossDefeated { get; set; }
+    public int NavigationAgentType => agentTypeID;
+    public Transform VillagePlayer => streamer ? streamer.NavigationPlayer : null;
+    public bool VillageReady => built && instance.valid && !summitMode && coverage > 0 && !streamer.IsInsideCave;
 
     private void OnEnable()
     {
         streamer = GetComponent<ProceduralTerrainStreamer>();
+        world = GetComponent<ProceduralBiomeGenerator>();
         settings = NavMesh.GetSettingsByID(agentTypeID);
         if (settings.agentTypeID != agentTypeID || settings.agentRadius <= 0f)
         {
@@ -52,6 +61,9 @@ public class ProceduralNavMeshManager : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (streamer == null || streamer.IsInsideCave)
+            return;
+
         if (!streamer.WorldReady || streamer.NavigationPlayer == null || Time.unscaledTime < nextCheck)
         {
             return;
@@ -61,12 +73,48 @@ public class ProceduralNavMeshManager : MonoBehaviour
         Vector2 point = new Vector2(position.x, position.z);
         Vector2 next = anchor;
 
-        if (!built || Mathf.Abs(point.x - anchor.x) > Step || Mathf.Abs(point.y - anchor.y) > Step)
+        int villageTiles = 0;
+        if (world && world.VillagePlanned)
+        {
+            Vector2 village = new Vector2(world.VillagePosition.x, world.VillagePosition.z);
+            if (Vector2.Distance(point, village) <= world.VillageFlatRadius + Step)
+            {
+                next = village;
+                villageTiles = Mathf.CeilToInt(world.VillageFlatRadius / Step) + 2;
+            }
+        }
+        bool summit = villageTiles == 0 && world && world.HasStormShrines &&
+            (world.SummitXZ - point).sqrMagnitude < 135f * 135f;
+        if (summit)
+        {
+            next = world.SummitXZ;
+            villageTiles = 5;
+        }
+        if (villageTiles == 0 && (coverage > 0 || !built ||
+            Mathf.Abs(point.x - anchor.x) > Step || Mathf.Abs(point.y - anchor.y) > Step))
         {
             next = new Vector2(Mathf.Round(point.x / Step) * Step, Mathf.Round(point.y / Step) * Step);
         }
 
-        float half = tilesEachSide * Step;
+        int radiusTiles = Mathf.Max(tilesEachSide, villageTiles);
+        var fight = CrownBoss.ActiveFight;
+        if (fight)
+        {
+            summit = false;
+            villageTiles = 0;
+            next = fight.ArenaXZ;
+            radiusTiles = Mathf.Max(tilesEachSide, Mathf.CeilToInt(fight.ArenaRange / Step));
+        }
+        else if (KingdomGate.Preparing && KingdomGate.Preparing.arenaCentre)
+        {
+            var gate = KingdomGate.Preparing;
+            Vector3 centre = gate.arenaCentre.position;
+            next = new Vector2(centre.x, centre.z);
+            summit = false;
+            villageTiles = 0;
+            radiusTiles = Mathf.Max(tilesEachSide, Mathf.CeilToInt((gate.arenaRadius + 16f) / Step));
+        }
+        float half = radiusTiles * Step;
         float margin = settings.agentRadius + CellSize * 4f;
         Vector2 padded = Vector2.one * (half + margin);
         Vector2 first = (next - padded - streamer.NavigationCentre) / streamer.TerrainChunkSize;
@@ -94,7 +142,7 @@ public class ProceduralNavMeshManager : MonoBehaviour
             return;
         }
 
-        if (built && next == anchor && builtRadius == tilesEachSide && SameSources())
+        if (built && next == anchor && coverage == villageTiles && builtRadius == radiusTiles && SameSources())
         {
             return;
         }
@@ -137,7 +185,9 @@ public class ProceduralNavMeshManager : MonoBehaviour
         previous.AddRange(desired);
         activeBounds = bounds;
         anchor = next;
-        builtRadius = tilesEachSide;
+        summitMode = summit;
+        coverage = villageTiles;
+        builtRadius = radiusTiles;
         if (!built)
         {
             Debug.Log($"Local NavMesh ready | {desired.Count} terrain chunk(s) | first update {lastMilliseconds:F1} ms", this);
@@ -171,6 +221,8 @@ public class ProceduralNavMeshManager : MonoBehaviour
             area = 0
         });
 
+        Transform village = tile.transform.Find("GeneratedDesertVillage");
+        Transform paths = village ? village.Find("Path") : null;
         tile.GetComponentsInChildren(false, obstacles);
         foreach (Collider obstacle in obstacles)
         {
@@ -181,7 +233,20 @@ public class ProceduralNavMeshManager : MonoBehaviour
             Bounds box = obstacle.bounds;
             if (bounds.Intersects(box))
             {
-                AddExclusion(box.center, box.size, Quaternion.identity);
+                if (world && village && obstacle.transform.IsChildOf(village))
+                {
+                    if (obstacle.GetComponentInParent<NavMeshAgent>()) continue;
+                    float ground = world.VillagePosition.y;
+                    if (paths && obstacle.transform.IsChildOf(paths) &&
+                        box.max.y <= ground + Mathf.Max(.2f, settings.agentClimb)) continue;
+                    if (box.min.y > ground + settings.agentHeight || box.max.y < ground - .2f) continue;
+                    Vector3 size = box.size;
+                    size.x += settings.agentRadius * 2f;
+                    size.z += settings.agentRadius * 2f;
+                    size.y = settings.agentHeight + 2f;
+                    AddExclusion(new Vector3(box.center.x, ground, box.center.z), size, Quaternion.identity);
+                }
+                else AddExclusion(box.center, box.size, Quaternion.identity);
             }
         }
 
