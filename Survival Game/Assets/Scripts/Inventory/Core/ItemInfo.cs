@@ -49,9 +49,29 @@ public static class ItemInfo
             ? 1
             : 64;
 
+    /// Short category label for the inspect popup.
+    public static string GetCategory(ItemType item)
+    {
+        switch (item)
+        {
+            case ItemType.BasicSword:
+            case ItemType.FireSword: return "Weapon";
+            case ItemType.WaterBucket: return "Tool";
+            case ItemType.SpecialItem:
+            case ItemType.RepairComponent: return "Quest item";
+            case ItemType.Mutton: return "Food";
+            default: return "Material";
+        }
+    }
+
+    /// The icon drawn for the item in every slot and on the ground.
+    public static Sprite GetIcon(ItemType item) => ItemIcons.Get(item);
+
+    /// The name shown to the player, falling back to the enum name if none is set.
     public static string GetName(ItemType item)
         => names.TryGetValue(item, out var n) ? n : item.ToString();
 
+    /// The item's accent colour (used for glows and highlights), white if none is set.
     public static Color GetColor(ItemType item)
         => colors.TryGetValue(item, out var c) ? c : Color.white;
 

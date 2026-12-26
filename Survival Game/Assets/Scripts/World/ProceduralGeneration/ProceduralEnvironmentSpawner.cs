@@ -267,6 +267,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                         Quaternion.Euler(0f, angle, 0f),
                         GetVegetationParent(x, z, true)
                     );
+                    GatherableResource.Attach(tree, ItemType.Wood);
 
                     float scale = Mathf.Lerp(4f, 8f, (float)random.NextDouble());
                     float height = Mathf.Lerp(0.85f, 1.4f, (float)random.NextDouble());
@@ -564,6 +565,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                 }
 
                 GameObject instance = Instantiate(prefab, new Vector3(point.x, y, point.y), Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f), GetVegetationParent(point.x, point.y, false));
+                if (prefabs == rockPrefabs) GatherableResource.Attach(instance, ItemType.PlainsStone);
 
                 float scale = Mathf.Lerp(2f, 4f, (float)random.NextDouble());
                 instance.transform.localScale *= scale;
@@ -786,6 +788,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     }
 
                     GameObject instance = Instantiate(prefab, new Vector3(x, y, z), Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f), GetVegetationParent(x, z, false));
+                    GatherableResource.Attach(instance, ItemType.PlainsStone);
 
                     float scale = Mathf.Lerp(4f, 7f, (float)random.NextDouble());
                     instance.transform.localScale *= scale;
@@ -955,6 +958,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     }
 
                     GameObject instance = Instantiate(prefab, new Vector3(x, y, z), Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f), GetVegetationParent(x, z, true));
+                    GatherableResource.Attach(instance, ItemType.Wood);
 
                     float scale;
                     float heightMultiplier;
@@ -1375,6 +1379,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     }
 
                     GameObject instance = Instantiate(prefab, new Vector3(x, y, z), Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f), GetVegetationParent(x, z, false));
+                    if (!isBush) GatherableResource.Attach(instance, ItemType.DesertStone);
 
                     float scale = isBush ? Mathf.Lerp(2.5f, 4f, (float)random.NextDouble()) : Mathf.Lerp(4f, 6f, (float)random.NextDouble());
                     instance.transform.localScale *= scale;
@@ -1869,6 +1874,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     }
 
                     GameObject tree = Instantiate(prefab, new Vector3(x, y, z), Quaternion.Euler(0f, (float)chunkRandom.NextDouble() * 360f, 0f), GetVegetationParent(x, z, true));
+                    GatherableResource.Attach(tree, ItemType.Wood);
 
                     float scale = Mathf.Lerp(swampTreeScaleMin, swampTreeScaleMax, (float)chunkRandom.NextDouble());
                     tree.transform.localScale *= scale;

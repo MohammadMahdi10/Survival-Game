@@ -28,8 +28,20 @@ public class GridInventory : MonoBehaviour
         }
     }
 
+    /// Returns the stack in a slot, or an empty stack if the index is out of range.
     public ItemStack GetSlot(int index)
         => index >= 0 && index < Slots.Length ? Slots[index] : ItemStack.Empty;
+
+    /// Whether the given amount would fit, without changing anything. Used so item
+    /// drops only fly towards the player when they can actually be picked up.
+    public bool HasRoomFor(ItemType type, int amount = 1)
+    {
+        int max = ItemInfo.MaxStack(type);
+        int room = 0;
+        foreach (var slot in Slots)
+            room += slot.IsEmpty ? max : (slot.type == type ? max - slot.count : 0);
+        return room >= amount;
+    }
 
     /// Adds items using Minecraft's order: top up matching stacks first so stacks
     /// stay tidy, then fill empty slots from the hotbar (lowest index) onwards
