@@ -62,7 +62,6 @@ public class ExplorationMap : MonoBehaviour
     private Texture2D playerArrow;
 
     private Color32[] terrain;
-    private Color32[] clouds;
     private Color32[] worldPixels;
     private Color32[] miniPixels;
 
@@ -87,6 +86,9 @@ public class ExplorationMap : MonoBehaviour
 
     private readonly List<Vector2> waypoints =
         new List<Vector2>();
+
+    private readonly List<string> waypointNames =
+    new List<string>();
 
     private int trackedWaypoint = -1;
 
@@ -113,6 +115,8 @@ public class ExplorationMap : MonoBehaviour
     [Header("Ship Discovery")]
     [SerializeField] private float shipRevealRadius = 180f;
     [SerializeField] private float shipFeatherDistance = 60f;
+
+    private float[] terrainHeights;
 
     private Sprite arrowSprite;
 
@@ -156,6 +160,10 @@ public class ExplorationMap : MonoBehaviour
 
         waypoints.Add(position);
 
+        waypointNames.Add(
+            "Waypoint " + waypoints.Count
+        );
+
         return waypoints.Count - 1;
     }
 
@@ -181,6 +189,38 @@ public class ExplorationMap : MonoBehaviour
             trackedWaypoint--;
 
         waypoints.RemoveAt(index);
+
+        if (index < waypointNames.Count)
+            waypointNames.RemoveAt(index);
+    }
+
+    public string GetWaypointName(int index)
+    {
+        if (index < 0 || index >= waypointNames.Count)
+            return "Waypoint";
+
+        return waypointNames[index];
+    }
+
+    public void RenameWaypoint(int index, string newName)
+    {
+        if (index < 0 || index >= waypointNames.Count)
+            return;
+
+        if (string.IsNullOrWhiteSpace(newName))
+        {
+            waypointNames[index] =
+                "Waypoint " + (index + 1);
+
+            return;
+        }
+
+        newName = newName.Trim();
+
+        if (newName.Length > 24)
+            newName = newName.Substring(0, 24);
+
+        waypointNames[index] = newName;
     }
 
     public void CloseWorldMap()
@@ -262,7 +302,7 @@ public class ExplorationMap : MonoBehaviour
         int count = mapSize * mapSize;
 
         terrain = new Color32[count];
-        clouds = new Color32[count];
+        terrainHeights = new float[count];
         biomes = new BiomeType[count];
         worldPixels = new Color32[count];
         revealedUntil = new float[count];
@@ -325,10 +365,6 @@ public class ExplorationMap : MonoBehaviour
         return texture;
     }
 
-    // =========================================
-    // FAST MAP PREVIEW
-    // =========================================
-
     private void GeneratePreview()
     {
         for (int y = 0; y < PreviewSize; y++)
@@ -349,7 +385,6 @@ public class ExplorationMap : MonoBehaviour
                     out BiomeType biome
                 );
 
-                Color32 cloud = CloudColour(uv);
 
                 int x0 = x * mapSize / PreviewSize;
                 int x1 = (x + 1) * mapSize / PreviewSize;
@@ -365,7 +400,6 @@ public class ExplorationMap : MonoBehaviour
 
                         terrain[index] = colour;
                         biomes[index] = biome;
-                        clouds[index] = cloud;
                     }
                 }
             }
@@ -389,8 +423,6 @@ public class ExplorationMap : MonoBehaviour
 
                 Vector2 world = UVToWorld(uv);
 
-                clouds[index] = CloudColour(uv);
-
                 if ((world - centre).sqrMagnitude
                     <= worldRadius * worldRadius)
                 {
@@ -398,7 +430,8 @@ public class ExplorationMap : MonoBehaviour
                         world,
                         true,
                         out terrain[index],
-                        out biomes[index]
+                        out biomes[index],
+                        index
                     );
                 }
 
@@ -417,18 +450,107 @@ public class ExplorationMap : MonoBehaviour
 
         if (mapOpen)
             RefreshWorldMap();
+        yield return ApplyTerrainShading();
+    }
+
+    private IEnumerator ApplyTerrainShading()
+    {
+        float metresPerPixel =
+            worldRadius * 2f / mapSize;
+
+        Vector3 lightDirection =
+            new Vector3(-.65f, 1f, .65f).normalized;
+
+        float startTime = Time.realtimeSinceStartup;
+
+        for (int y = 1; y < mapSize - 1; y++)
+        {
+            for (int x = 1; x < mapSize - 1; x++)
+            {
+                int index = y * mapSize + x;
+
+                float u =
+                    (x + .5f) / mapSize * 2f - 1f;
+
+                float v =
+                    (y + .5f) / mapSize * 2f - 1f;
+
+                if (u * u + v * v > .98f)
+                    continue;
+
+                float left = terrainHeights[index - 1];
+                float right = terrainHeights[index + 1];
+
+                float bottom =
+                    terrainHeights[index - mapSize];
+
+                float top =
+                    terrainHeights[index + mapSize];
+
+                Vector3 normal = new Vector3(
+                    (left - right) * 2.4f,
+                    metresPerPixel * 2f,
+                    (bottom - top) * 2.4f
+                ).normalized;
+
+                float lighting = Vector3.Dot(
+                    normal,
+                    lightDirection
+                );
+
+                float brightness = Mathf.Clamp(
+                    1f +
+                    (lighting - lightDirection.y) * .48f,
+                    .64f,
+                    1.2f
+                );
+
+                Color colour = terrain[index];
+
+                colour *= brightness;
+
+                float elevation = terrainHeights[index];
+
+                float contour =
+                    Mathf.Repeat(elevation, 25f);
+
+                float steepness = 1f - normal.y;
+
+                if (contour < 1.5f && steepness > .025f)
+                {
+                    colour *= .94f;
+                }
+
+                colour.a = 1f;
+
+                terrain[index] = colour;
+            }
+
+            if (Time.realtimeSinceStartup - startTime > .002f)
+            {
+                yield return null;
+
+                startTime = Time.realtimeSinceStartup;
+            }
+        }
+
+        if (mapOpen)
+            RefreshWorldMap();
+
+        RefreshMinimap();
     }
 
     private void SampleTerrain(
         Vector2 world,
         bool detailed,
         out Color32 result,
-        out BiomeType biome)
+        out BiomeType biome,
+        int pixelIndex = -1)
     {
         if ((world - centre).sqrMagnitude >
             worldRadius * worldRadius)
         {
-            result = fogColour;
+            result = new Color32(0, 0, 0, 0);
             biome = BiomeType.Plains;
             return;
         }
@@ -467,29 +589,82 @@ public class ExplorationMap : MonoBehaviour
             desertColour * desert +
             swampColour * swamp;
 
-        float noise = Mathf.PerlinNoise(
-            world.x * .012f + 200f,
-            world.y * .012f + 200f
+        float broadNoise = Mathf.PerlinNoise(
+            world.x * .003f + 300f,
+            world.y * .003f + 300f
         );
 
-        float brightness = .84f + noise * .25f;
+        float detailNoise = Mathf.PerlinNoise(
+            world.x * .012f + 140f,
+            world.y * .012f + 140f
+        );
+
+        float brightness =
+            .88f +
+            broadNoise * .16f +
+            detailNoise * .08f;
+
+        float height = 0f;
 
         if (detailed)
         {
-            float height = generator.SampleWorldHeight(
+            height = generator.SampleWorldHeight(
                 world.x,
                 world.y
             );
 
-            if (!float.IsNaN(height) &&
-                !float.IsInfinity(height))
+            if (float.IsNaN(height) ||
+                float.IsInfinity(height))
             {
-                brightness += Mathf.Clamp(
-                    height * .001f,
-                    -.12f,
-                    .16f
-                );
+                height = 0f;
             }
+
+            if (pixelIndex >= 0)
+                terrainHeights[pixelIndex] = height;
+        }
+
+        if (biome == BiomeType.Ice)
+        {
+            float snowAmount = Mathf.InverseLerp(
+                40f,
+                180f,
+                height
+            );
+
+            colour = Color.Lerp(
+                colour,
+                new Color32(237, 245, 250, 255),
+                snowAmount * .65f
+            );
+        }
+
+        if (biome == BiomeType.Desert)
+        {
+            float dunes = Mathf.Sin(
+                world.x * .027f +
+                world.y * .012f +
+                broadNoise * 8f
+            );
+
+            brightness += dunes * .025f;
+        }
+
+        if (biome == BiomeType.Swamp)
+        {
+            colour = Color.Lerp(
+                colour,
+                new Color32(42, 83, 72, 255),
+                broadNoise * .45f
+            );
+        }
+
+        if (biome == BiomeType.Plains)
+        {
+            colour = Color.Lerp(
+                colour,
+                new Color32(172, 186, 114, 255),
+                broadNoise * .32f
+            );
         }
 
         colour *= brightness;
@@ -497,55 +672,6 @@ public class ExplorationMap : MonoBehaviour
 
         result = colour;
     }
-
-    // =========================================
-    // SOFT CLOUDS
-    // =========================================
-
-    private Color32 CloudColour(Vector2 uv)
-    {
-        float large = Mathf.PerlinNoise(
-            uv.x * 12f + 13f,
-            uv.y * 12f + 23f
-        );
-
-        float medium = Mathf.PerlinNoise(
-            uv.x * 35f + 80f,
-            uv.y * 35f + 60f
-        );
-
-        float fine = Mathf.PerlinNoise(
-            uv.x * 90f + 110f,
-            uv.y * 90f + 70f
-        );
-
-        float cloud =
-            large * .55f +
-            medium * .30f +
-            fine * .15f;
-
-        cloud = Mathf.SmoothStep(
-            0f,
-            1f,
-            Mathf.InverseLerp(.23f, .76f, cloud)
-        );
-
-        Color shadow = new Color32(
-            184, 201, 218, 255
-        );
-
-        Color light = Color.Lerp(
-            fogColour,
-            Color.white,
-            .72f
-        );
-
-        return Color.Lerp(shadow, light, cloud);
-    }
-
-    // =========================================
-    // EXPLORATION
-    // =========================================
 
     private Vector2 PlayerPosition()
     {
@@ -572,9 +698,6 @@ public class ExplorationMap : MonoBehaviour
     private void StampTrail()
     {
         Vector2 current = PlayerPosition();
-
-        // Ignore vertical movement completely.
-        // Connect horizontal positions continuously.
 
         if (!hasLastPosition ||
             Vector2.Distance(lastPosition, current) >
@@ -665,25 +788,38 @@ public class ExplorationMap : MonoBehaviour
 
     private Color32 SamplePixel(int index)
     {
+        float visibility;
+
         if (Unlocked(biomes[index]))
-            return terrain[index];
+        {
+            visibility = 1f;
+        }
+        else
+        {
+            visibility = Mathf.Clamp01(
+                (revealedUntil[index] - Time.time) /
+                Mathf.Max(.1f, fadeDuration)
+            );
 
-        float visibility = Mathf.Clamp01(
-            (revealedUntil[index] - Time.time) /
-            Mathf.Max(.1f, fadeDuration)
+            visibility = Mathf.Max(
+                visibility,
+                shipVisibility[index] / 255f
+            );
+
+            visibility = Mathf.SmoothStep(
+                0f,
+                1f,
+                visibility
+            );
+        }
+
+        Color32 colour = terrain[index];
+
+        colour.a = (byte)Mathf.RoundToInt(
+            visibility * 255f
         );
 
-        visibility = Mathf.Max(visibility, shipVisibility[index] / 255f);
-
-        visibility = Mathf.SmoothStep(
-            0f, 1f, visibility
-        );
-
-        return Color32.Lerp(
-            clouds[index],
-            terrain[index],
-            visibility
-        );
+        return colour;
     }
 
     private Color32 SampleMap(Vector2 world)
@@ -710,7 +846,9 @@ public class ExplorationMap : MonoBehaviour
 
         if ((world - centre).sqrMagnitude >
             worldRadius * worldRadius)
-            return clouds[y * mapSize + x];
+        {
+            return new Color32(0, 0, 0, 0);
+        }
 
         Color32 bottom = Color32.Lerp(
             SamplePixel(y * mapSize + x),
@@ -762,8 +900,14 @@ public class ExplorationMap : MonoBehaviour
 
     private void RefreshWorldMap()
     {
+        if (!worldTexture || worldPixels == null)
+            return;
+
         for (int y = 0; y < mapSize; y++)
         {
+            float v =
+                (y + .5f) / mapSize * 2f - 1f;
+
             for (int x = 0; x < mapSize; x++)
             {
                 int index = y * mapSize + x;
@@ -771,23 +915,21 @@ public class ExplorationMap : MonoBehaviour
                 float u =
                     (x + .5f) / mapSize * 2f - 1f;
 
-                float v =
-                    (y + .5f) / mapSize * 2f - 1f;
+                if (u * u + v * v > 1f)
+                {
+                    worldPixels[index] =
+                        new Color32(0, 0, 0, 0);
 
-                worldPixels[index] =
-                    u * u + v * v > 1f
-                    ? clouds[index]
-                    : SamplePixel(index);
+                    continue;
+                }
+
+                worldPixels[index] = SamplePixel(index);
             }
         }
 
         worldTexture.SetPixels32(worldPixels);
         worldTexture.Apply(false);
     }
-
-    // =========================================
-    // INPUT
-    // =========================================
 
     private void Update()
     {
@@ -801,6 +943,11 @@ public class ExplorationMap : MonoBehaviour
             if (mapOpen)
                 CloseMap();
 
+            return;
+        }
+
+        if (mapOpen && worldMapUI && worldMapUI.IsEditingWaypoint)
+        {
             return;
         }
 
@@ -828,13 +975,19 @@ public class ExplorationMap : MonoBehaviour
             RefreshMinimap();
         }
 
-        if (trackedWaypoint >= 0 &&
-            Vector2.Distance(
+        if (trackedWaypoint >= 0)
+        {
+            if (trackedWaypoint >= waypoints.Count)
+            {
+                trackedWaypoint = -1;
+            }
+            else if (Vector2.Distance(
                 PlayerPosition(),
                 waypoints[trackedWaypoint]
             ) < 5f)
-        {
-            trackedWaypoint = -1;
+            {
+                trackedWaypoint = -1;
+            }
         }
 
         if (trackingLandmark && Vector2.Distance(PlayerPosition(), trackedLandmarkPosition) < 10f)
@@ -1003,8 +1156,10 @@ public class ExplorationMap : MonoBehaviour
         if (!cam)
             return;
 
-        float distance =
-            Vector2.Distance(destination, PlayerPosition());
+        float distance = Vector2.Distance(
+            destination,
+            PlayerPosition()
+        );
 
         float height = generator.SampleWorldHeight(
             destination.x,
@@ -1013,7 +1168,9 @@ public class ExplorationMap : MonoBehaviour
 
         if (float.IsNaN(height) ||
             float.IsInfinity(height))
+        {
             height = player.position.y;
+        }
 
         Vector3 target = new Vector3(
             destination.x,
@@ -1021,65 +1178,76 @@ public class ExplorationMap : MonoBehaviour
             destination.y
         );
 
-        Vector3 screen = cam.WorldToScreenPoint(target);
+        Vector3 viewport = cam.WorldToViewportPoint(target);
 
-        Vector2 middle = ScreenMiddle();
+        if (viewport.z <= cam.nearClipPlane)
+            return;
+
+        if (viewport.x < .04f || viewport.x > .96f ||
+            viewport.y < .08f || viewport.y > .95f)
+            return;
+
+        Vector3 screen = cam.WorldToScreenPoint(target);
 
         Vector2 point = new Vector2(
             screen.x,
             Screen.height - screen.y
         );
 
-        Vector2 offset = point - middle;
-
-        if (screen.z < 0f)
-        {
-            offset = -offset;
-
-            if (offset.sqrMagnitude < 1f)
-                offset = Vector2.up;
-
-            offset = offset.normalized *
-                Mathf.Max(Screen.width, Screen.height);
-        }
-
-        float limit = Mathf.Max(
-            Mathf.Abs(offset.x) /
-            (Screen.width * .43f),
-
-            Mathf.Abs(offset.y) /
-            (Screen.height * .36f)
-        );
-
-        if (limit > 1f)
-            offset /= limit;
-
-        point = middle + offset;
-
         float s = UIScale();
 
-        DrawMarker(point, cyan, 28f * s);
+        point.y += Mathf.Sin(
+            Time.unscaledTime * 2f
+        ) * 4f * s;
 
-        Rect distanceRect = new Rect(
-            point.x - 52f * s,
-            point.y + 21f * s,
-            104f * s,
-            28f * s
+        DrawMarker(point, cyan, 38f * s);
+
+        string distanceText =
+            Mathf.RoundToInt(distance).ToString("N0") + " m";
+
+        GUIStyle distanceStyle = new GUIStyle(smallStyle);
+
+        distanceStyle.fontSize =
+            Mathf.RoundToInt(26f * s);
+
+        distanceStyle.fontStyle = FontStyle.Bold;
+        distanceStyle.alignment = TextAnchor.MiddleCenter;
+
+        Rect textRect = new Rect(
+            point.x - 100f * s,
+            point.y + 27f * s,
+            200f * s,
+            40f * s
         );
 
-        Fill(distanceRect, dark);
+        for (int x = -1; x <= 1; x++)
+        {
+            for (int y = -1; y <= 1; y++)
+            {
+                if (x == 0 && y == 0)
+                    continue;
+
+                Rect outline = textRect;
+
+                outline.x += x * 1.5f * s;
+                outline.y += y * 1.5f * s;
+
+                Text(
+                    outline,
+                    distanceText,
+                    distanceStyle,
+                    new Color(0f, 0f, 0f, .8f)
+                );
+            }
+        }
 
         Text(
-            distanceRect,
-            Mathf.RoundToInt(distance) + " m",
-            smallStyle,
+            textRect,
+            distanceText,
+            distanceStyle,
             Color.white
         );
     }
-
-    // =========================================
-    // ICONS
-    // =========================================
 
     private void DrawMarker(
         Vector2 position,

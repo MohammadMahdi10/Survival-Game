@@ -33,8 +33,7 @@ public class WorldMapUI : MonoBehaviour,
     public Button closeButton;
 
     [Header("Zoom Controls")]
-    public Button zoomIn;
-    public Button zoomOut;
+    public Slider zoomSlider;
     public Button centrePlayer;
 
     [Header("Waypoint Panel")]
@@ -50,14 +49,15 @@ public class WorldMapUI : MonoBehaviour,
     public Button deleteButton;
 
     [Header("Zoom Settings")]
-    public float startingZoom = 2.5f;
+    public float startingZoom = 2.2f;
     public float minimumZoom = 1f;
     public float maximumZoom = 12f;
-    public float zoomSpeed = 1.25f;
-    public float zoomSmoothness = 14f;
+    public float zoomSpeed = 1.16f;
 
     [Header("Panel Animation")]
-    public float panelSpeed = 12f;
+    private float zoomVelocity;
+    private Vector2 panelVelocity;
+    private float panelAlphaVelocity;
 
     [Header("Colours")]
     public Color normalColour =
@@ -69,7 +69,8 @@ public class WorldMapUI : MonoBehaviour,
     private readonly List<MapMarkerUI> markers =
         new List<MapMarkerUI>();
 
-    private float currentZoom;
+    private float currentZoom = 1f;
+    public float CurrentZoom => currentZoom;
     private float targetZoom;
 
     private int selected = -1;
@@ -90,6 +91,21 @@ public class WorldMapUI : MonoBehaviour,
 
     private WorldLandmarks.Landmark selectedLandmark;
 
+    [Header("Gameplay HUD")]
+    [SerializeField] private CanvasGroup timePanel;
+
+    private float previousTimeAlpha;
+
+    [Header("Waypoint Naming")]
+    [SerializeField] private TMP_InputField waypointNameInput;
+
+    private int editingWaypoint = -1;
+    private int finishedEditingFrame = -1;
+
+    public bool IsEditingWaypoint =>
+        (waypointNameInput && waypointNameInput.isFocused) ||
+        finishedEditingFrame == Time.frameCount;
+
     private void Initialise()
     {
         if (initialised)
@@ -99,12 +115,12 @@ public class WorldMapUI : MonoBehaviour,
             map.CloseWorldMap
         );
 
-        zoomIn.onClick.AddListener(
-            () => ChangeZoom(zoomSpeed, Vector2.zero)
-        );
+        zoomSlider.minValue = 0f;
+        zoomSlider.maxValue = 1f;
+        zoomSlider.wholeNumbers = false;
 
-        zoomOut.onClick.AddListener(
-            () => ChangeZoom(1f / zoomSpeed, Vector2.zero)
+        zoomSlider.onValueChanged.AddListener(
+            OnZoomSliderChanged
         );
 
         centrePlayer.onClick.AddListener(
@@ -133,15 +149,100 @@ public class WorldMapUI : MonoBehaviour,
         fog.raycastTarget = false;
         playerIcon.raycastTarget = false;
 
+        if (waypointNameInput)
+        {
+            waypointNameInput.characterLimit = 24;
+
+            waypointNameInput.lineType =
+                TMP_InputField.LineType.SingleLine;
+
+            waypointNameInput.richText = false;
+
+            waypointNameInput.onSelect.AddListener(
+                BeginRenaming
+            );
+
+            waypointNameInput.onEndEdit.AddListener(
+                FinishRenaming
+            );
+        }
+
         initialised = true;
     }
 
-    // =====================================
-    // OPEN AND CLOSE
-    // =====================================
+    private void BeginRenaming(string value)
+    {
+        editingWaypoint = selected;
+    }
+
+    private void FinishRenaming(string value)
+    {
+        finishedEditingFrame = Time.frameCount;
+
+        if (editingWaypoint < 0)
+            return;
+
+        int index = editingWaypoint;
+
+        editingWaypoint = -1;
+
+        if (index >= map.Waypoints.Count)
+            return;
+
+        if (!waypointNameInput.wasCanceled)
+            map.RenameWaypoint(index, value);
+
+        if (selected == index)
+        {
+            waypointNameInput.SetTextWithoutNotify(
+                map.GetWaypointName(index)
+            );
+        }
+    }
+
+    private void OnZoomSliderChanged(float value)
+    {
+        targetZoom = minimumZoom *
+            Mathf.Pow(
+                maximumZoom / minimumZoom,
+                value
+            );
+
+        zoomFocus = Vector2.zero;
+
+        Vector2 local = -mapContent.anchoredPosition;
+
+        zoomFocusUV = new Vector2(
+            local.x / mapContent.rect.width,
+            local.y / mapContent.rect.height
+        );
+    }
+
+    private void SyncZoomSlider()
+    {
+        if (!zoomSlider ||
+            maximumZoom <= minimumZoom ||
+            minimumZoom <= 0f)
+            return;
+
+        float value =
+            Mathf.Log(targetZoom / minimumZoom) /
+            Mathf.Log(maximumZoom / minimumZoom);
+
+        zoomSlider.SetValueWithoutNotify(
+            Mathf.Clamp01(value)
+        );
+    }
 
     public void ShowMap()
     {
+        if (timePanel)
+        {
+            previousTimeAlpha = timePanel.alpha;
+            timePanel.alpha = 0f;
+        }
+
+        zoomVelocity = 0f;
         worldMapRoot.SetActive(true);
 
         Canvas.ForceUpdateCanvases();
@@ -153,7 +254,6 @@ public class WorldMapUI : MonoBehaviour,
         terrain.texture = map.WorldMapTexture;
         terrain.color = Color.white;
 
-        // Existing texture already contains fog.
         fog.gameObject.SetActive(false);
 
         playerIcon.sprite = map.PlayerArrowSprite;
@@ -188,12 +288,19 @@ public class WorldMapUI : MonoBehaviour,
             worldLandmarks.GenerateLandmarks();
             worldLandmarks.RefreshLandmarks();
         }
+
+        SyncZoomSlider();
     }
 
     public void HideMap()
     {
         selected = -1;
         dragging = false;
+
+        if (timePanel)
+        {
+            timePanel.alpha = previousTimeAlpha;
+        }
 
         worldMapRoot.SetActive(false);
     }
@@ -205,7 +312,7 @@ public class WorldMapUI : MonoBehaviour,
 
         Keyboard keyboard = Keyboard.current;
 
-        if (keyboard != null)
+        if (keyboard != null && !IsEditingWaypoint)
         {
             if (keyboard.escapeKey.wasPressedThisFrame)
             {
@@ -234,10 +341,6 @@ public class WorldMapUI : MonoBehaviour,
         UpdatePlayerIcon();
     }
 
-    // =====================================
-    // MAP SIZE AND COORDINATES
-    // =====================================
-
     private void ResizeMap()
     {
         float baseSize = Mathf.Max(
@@ -249,6 +352,8 @@ public class WorldMapUI : MonoBehaviour,
 
         mapContent.sizeDelta =
             new Vector2(size, size);
+
+        mapContent.ForceUpdateRectTransforms();
     }
 
     private Vector2 MapPosition(Vector2 world)
@@ -290,17 +395,15 @@ public class WorldMapUI : MonoBehaviour,
 
     private void CentreOnPlayer()
     {
+        zoomVelocity = 0f;
         targetZoom = currentZoom;
 
         mapContent.anchoredPosition =
             -MapPosition(map.CurrentPlayerPosition);
 
         ClampMap();
+        SyncZoomSlider();
     }
-
-    // =====================================
-    // SMOOTH ZOOM
-    // =====================================
 
     public void OnScroll(PointerEventData eventData)
     {
@@ -344,23 +447,32 @@ public class WorldMapUI : MonoBehaviour,
             local.x / mapContent.rect.width,
             local.y / mapContent.rect.height
         );
+
+        SyncZoomSlider();
     }
 
     private void AnimateZoom()
     {
-        if (Mathf.Abs(currentZoom - targetZoom) < .001f)
+        if (Mathf.Abs(currentZoom - targetZoom) < .0001f)
+        {
+            zoomVelocity = 0f;
             return;
+        }
 
-        currentZoom = Mathf.Lerp(
+        currentZoom = Mathf.SmoothDamp(
             currentZoom,
             targetZoom,
-            1f - Mathf.Exp(
-                -zoomSmoothness * Time.unscaledDeltaTime
-            )
+            ref zoomVelocity,
+            .14f,
+            Mathf.Infinity,
+            Time.unscaledDeltaTime
         );
 
         if (Mathf.Abs(currentZoom - targetZoom) < .001f)
+        {
             currentZoom = targetZoom;
+            zoomVelocity = 0f;
+        }
 
         ResizeMap();
 
@@ -385,6 +497,7 @@ public class WorldMapUI : MonoBehaviour,
 
     public void OnBeginDrag(PointerEventData eventData)
     {
+        zoomVelocity = 0f;
         if (eventData.button !=
             PointerEventData.InputButton.Left)
             return;
@@ -556,18 +669,26 @@ public class WorldMapUI : MonoBehaviour,
         selectedLandmark = null;
         selected = index;
 
-        panelTitle.text = "Waypoint " + (index + 1);
+        panelTitle.gameObject.SetActive(false);
+
+        waypointNameInput.gameObject.SetActive(true);
+
+        waypointNameInput.SetTextWithoutNotify(
+            map.GetWaypointName(index)
+        );
 
         panelDescription.text =
-            "A personal marker placed on your map.";
+            "Select the name above to rename this marker.";
 
         float distance = Vector2.Distance(
             map.CurrentPlayerPosition,
             map.Waypoints[index]
         );
 
-        panelDistance.text =
-            Mathf.RoundToInt(distance).ToString("N0") + " m";
+        panelDistance.text = distance >= 1000f
+            ? (distance / 1000f).ToString("0.00") + " km"
+            : Mathf.RoundToInt(distance) + " m";
+
 
         panelIcon.texture = waypointIcon;
 
@@ -650,29 +771,49 @@ public class WorldMapUI : MonoBehaviour,
 
     private void AnimatePanel()
     {
-        bool open = selected >= 0 || selectedLandmark != null;
+        bool open =
+            selected >= 0 ||
+            selectedLandmark != null;
 
-        float speed = 1f - Mathf.Exp(
-            -panelSpeed * Time.unscaledDeltaTime
-        );
+        float dt = Time.unscaledDeltaTime;
+
+        Vector2 targetPosition = open
+            ? panelOpenPosition
+            : panelClosedPosition;
 
         waypointPanel.anchoredPosition =
-            Vector2.Lerp(
+            Vector2.SmoothDamp(
                 waypointPanel.anchoredPosition,
-                open
-                    ? panelOpenPosition
-                    : panelClosedPosition,
-                speed
+                targetPosition,
+                ref panelVelocity,
+                open ? .16f : .12f,
+                Mathf.Infinity,
+                dt
             );
 
-        panelGroup.alpha = Mathf.Lerp(
+        panelGroup.alpha = Mathf.SmoothDamp(
             panelGroup.alpha,
             open ? 1f : 0f,
-            speed
+            ref panelAlphaVelocity,
+            .12f,
+            Mathf.Infinity,
+            dt
         );
 
-        panelGroup.interactable = open;
-        panelGroup.blocksRaycasts = open;
+        float scale = Mathf.Lerp(
+            .96f,
+            1f,
+            panelGroup.alpha
+        );
+
+        waypointPanel.localScale =
+            Vector3.one * scale;
+
+        panelGroup.interactable =
+            open && panelGroup.alpha > .85f;
+
+        panelGroup.blocksRaycasts =
+            open || panelGroup.alpha > .1f;
     }
 
     // =====================================
@@ -710,6 +851,8 @@ public class WorldMapUI : MonoBehaviour,
     private void SelectLandmark(
     WorldLandmarks.Landmark landmark)
     {
+        waypointNameInput.gameObject.SetActive(false);
+        panelTitle.gameObject.SetActive(true);
         selected = -1;
         selectedLandmark = landmark;
 
