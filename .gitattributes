@@ -3,3 +3,4 @@ Survival[[:space:]]Game/Assets/Scenes/Prototypes/ProceduralWorldTest.unity filte
 *.unity filter=lfs diff=lfs merge=lfs -text
 Survival[[:space:]]Game/Assets/Scenes/Prototypes/ProceduralWorldTest[[:space:]]1.unity filter=lfs diff=lfs merge=lfs -text
 Survival[[:space:]]Game/Assets/Scenes/Prototypes/ProceduralWorldTest/NavMesh-Terrains.asset filter=lfs diff=lfs merge=lfs -text
+Survival[[:space:]]Game/Assets/Art/Spaceship/CargoShip.fbx filter=lfs diff=lfs merge=lfs -text
