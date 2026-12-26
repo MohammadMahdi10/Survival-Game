@@ -47,6 +47,8 @@ public class ProceduralTerrainStreamer : MonoBehaviour
     private readonly Dictionary<Vector2Int, GameObject> scenery = new Dictionary<Vector2Int, GameObject>();
     private readonly HashSet<Vector2Int> decorated = new HashSet<Vector2Int>();
     private Vector2Int caveKey;
+    public Vector3 IceCaveMapPosition { get; private set; }
+    public Vector3 ShipMapPosition { get; private set; }
     private Vector2Int swampTreeKey;
     private Vector2Int villageKey;
     private CharacterController controller;
@@ -127,6 +129,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         Vector2Int shipKey = Key(ship.position);
         Vector2Int playerKey = Key(start);
         caveKey = Key(cave);
+        IceCaveMapPosition = cave;
 
         if (generator.PlanSwampTree(playableRadius, ship.position))
         {
@@ -181,7 +184,17 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         }
 
         crash.ApplyPlacement(ship, start);
+        ShipMapPosition = ship.position;
         Physics.SyncTransforms();
+
+        ExplorationMap explorationMap =
+            FindFirstObjectByType<ExplorationMap>();
+
+        if (explorationMap != null)
+        {
+            explorationMap.PrepareMap(this, generator);
+        }
+
         ready = true;
         if (!TryGetComponent(out ProceduralNavMeshManager navigation))
         {

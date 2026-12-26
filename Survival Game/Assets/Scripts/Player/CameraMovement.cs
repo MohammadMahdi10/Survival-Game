@@ -1,36 +1,62 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-/// Handles the player's camera movement.
-/// Allows the player to look around using the mouse and rotate the player body horizontally.
+/// Handles camera movement and cursor locking.
 public class CameraMovement : MonoBehaviour
 {
     public Transform playerBody;
     public float mouseSensitivity = 0.1f;
 
     private float xRotation = 0f;
+    private bool wasMapOpen;
 
-    /// Locks the cursor when the game starts.
-    /// Hides the cursor to allow the player to control the camera.
     private void Start()
     {
-        LockCursor();
+        if (!ExplorationMap.MapOpen)
+            LockCursor();
     }
 
-    /// Checks whether the player presses escape to unlock the cursor.
-    /// Locks the cursor again when the player clicks the left mouse button.
-    /// Updates the camera's vertical rotation and the player's horizontal rotation based on mouse movement.
     private void Update()
     {
+        // Prevent camera movement and cursor locking
+        // while interacting with the world map.
+        if (ExplorationMap.MapOpen)
+        {
+            wasMapOpen = true;
+
+            if (Cursor.lockState != CursorLockMode.None ||
+                !Cursor.visible)
+            {
+                UnlockCursor();
+            }
+
+            return;
+        }
+
+        // Ignore input immediately after closing the map.
+        // ExplorationMap restores the previous cursor state.
+        if (wasMapOpen)
+        {
+            wasMapOpen = false;
+            return;
+        }
+
+        // Prevent camera input while paused.
+        if (Time.timeScale <= 0f)
+            return;
+
         if (InputManager.instance != null &&
             InputManager.instance.unlockCursorAction != null &&
             InputManager.instance.unlockCursorAction.WasPressedThisFrame())
         {
             UnlockCursor();
+            return;
         }
 
-        if (Mouse.current != null &&
-            Mouse.current.leftButton.wasPressedThisFrame &&
+        if (Mouse.current == null)
+            return;
+
+        if (Mouse.current.leftButton.wasPressedThisFrame &&
             Cursor.lockState != CursorLockMode.Locked)
         {
             LockCursor();
@@ -39,10 +65,8 @@ public class CameraMovement : MonoBehaviour
         if (Cursor.lockState != CursorLockMode.Locked)
             return;
 
-        if (Mouse.current == null)
-            return;
-
-        Vector2 mouseDelta = Mouse.current.delta.ReadValue();
+        Vector2 mouseDelta =
+            Mouse.current.delta.ReadValue();
 
         float mouseX = mouseDelta.x * mouseSensitivity;
         float mouseY = mouseDelta.y * mouseSensitivity;
@@ -50,7 +74,8 @@ public class CameraMovement : MonoBehaviour
         xRotation -= mouseY;
         xRotation = Mathf.Clamp(xRotation, -90f, 90f);
 
-        transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+        transform.localRotation =
+            Quaternion.Euler(xRotation, 0f, 0f);
 
         if (playerBody != null)
         {
@@ -58,16 +83,12 @@ public class CameraMovement : MonoBehaviour
         }
     }
 
-    /// Unlocks the cursor and makes it visible.
-    /// Allows the player to interact with the mouse freely.
     private void UnlockCursor()
     {
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
 
-    /// Locks the cursor and makes it invisible.
-    /// Allows the player to control the camera using mouse movement.
     private void LockCursor()
     {
         Cursor.lockState = CursorLockMode.Locked;

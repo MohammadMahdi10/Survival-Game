@@ -29,6 +29,9 @@ public class MeleeCombat : MonoBehaviour
     /// on inventory or menu buttons from triggering attacks.
     void Update()
     {
+        if (ExplorationMap.MapOpen)
+            return;
+
         if (Input.GetMouseButtonDown(0) &&
             Cursor.lockState == CursorLockMode.Locked)
         {
