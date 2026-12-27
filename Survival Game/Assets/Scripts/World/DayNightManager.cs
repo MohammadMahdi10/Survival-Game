@@ -32,11 +32,21 @@ public class DayNightManager : MonoBehaviour
     public Color dayEquatorColor = new Color(0.7f, 0.8f, 0.9f);
     public Color nightEquatorColor = new Color(0.1f, 0.1f, 0.2f);
 
+    [Header("Cave Settings")]
+    [SerializeField] private ProceduralTerrainStreamer streamer;
+
     /// Sets the ambient lighting mode when the game starts.
     /// Allows the environment to use separate sky, equator, and ground lighting.
     private void Start()
     {
-        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+        RenderSettings.ambientMode =
+            UnityEngine.Rendering.AmbientMode.Trilight;
+
+        if (!streamer)
+        {
+            streamer =
+                FindFirstObjectByType<ProceduralTerrainStreamer>();
+        }
     }
 
     /// Advances the time of day every frame.
@@ -44,11 +54,20 @@ public class DayNightManager : MonoBehaviour
     /// Updates the hardcore mode indicator, lighting, sky colours, and time display.
     private void Update()
     {
-        currentTimeOfDay += (24f / dayDurationInSeconds) * Time.deltaTime;
+        bool insideCave =
+            (streamer && streamer.IsInsideCave) ||
+            SceneManager.GetActiveScene().name == "IceBossCave";
 
-        if (currentTimeOfDay >= 24f) {
-            currentTimeOfDay -= 24f;
-            currentDay++;
+        if (!insideCave)
+        {
+            currentTimeOfDay +=
+                (24f / dayDurationInSeconds) * Time.deltaTime;
+
+            if (currentTimeOfDay >= 24f)
+            {
+                currentTimeOfDay -= 24f;
+                currentDay++;
+            }
         }
 
         UpdateLightingAndSky();
@@ -100,14 +119,19 @@ public class DayNightManager : MonoBehaviour
     {
         if (dayText != null)
         {
-            dayText.text = "Day " + currentDay;
+            dayText.text = "DAY " + currentDay;
         }
 
         if (timeText != null)
         {
-            int hours = Mathf.FloorToInt(currentTimeOfDay);
-            int minutes = Mathf.FloorToInt((currentTimeOfDay - hours) * 60f);
-            timeText.text = string.Format("{0:00}:{1:00}", hours, minutes);
+            int totalMinutes =
+                Mathf.FloorToInt(currentTimeOfDay * 60f);
+
+            int hours = (totalMinutes / 60) % 24;
+            int minutes = totalMinutes % 60;
+
+            timeText.text =
+                $"{hours:00}:{minutes:00}";
         }
     }
 }

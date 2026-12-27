@@ -4,6 +4,10 @@ using UnityEngine;
 
 public class ProceduralEnvironmentSpawner : MonoBehaviour
 {
+    [Header("Plains visuals")]
+    public PlainsAmbience.Settings plainsVisuals = new PlainsAmbience.Settings();
+    private PlainsAmbience ambience;
+
     [Header("References")]
     [SerializeField] private ProceduralBiomeGenerator biomeGenerator;
     [SerializeField] private GameObject[] plainsTreePrefabs;
@@ -29,24 +33,21 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
     [Header("Plains Environment Prefabs")]
     [SerializeField] private GameObject[] rockPrefabs;
-    [SerializeField] private GameObject[] bushPrefabs;
 
     [Header("Environment Object Counts")]
-    [SerializeField] private int rockCount = 250;
-    [SerializeField] private int bushCount = 500;
-
-    [SerializeField] private float environmentMinimumSpacing = 6f;
+    [SerializeField] private int rockCount = 1800;
 
     [Header("Plains Trees")]
     [SerializeField] private float maximumSlope = 8f;
     [SerializeField] private float kingdomExclusionRadius = 40f;
 
     [Header("Forest Generation")]
-    [SerializeField] private float forestNoiseScale = 0.0018f;
-    [SerializeField] private float forestThreshold = 0.45f;
-    [SerializeField] private float forestSpacing = 12f;
-    [SerializeField] private float scatteredTreeSpacing = 28f;
-    [SerializeField] private float scatteredTreeChance = 0.04f;
+    [SerializeField] private float forestNoiseScale = 0.0012f;
+    [SerializeField] private float forestThreshold = 0.54f;
+    [SerializeField] private float forestSpacing = 15f;
+    [SerializeField] private float scatteredTreeSpacing = 35f;
+    [Tooltip("Chance of a small grove in a meadow. Zero disables them.")]
+    [SerializeField, Range(0f, 1f)] private float meadowGroveChance = .24f;
 
     [Header("Small Woodlands")]
     [SerializeField] private float woodlandNoiseScale = 0.004f;
@@ -69,20 +70,16 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
     [Header("Desert Environment Prefabs")]
     [SerializeField] private GameObject[] cactusPrefabs;
-    [SerializeField] private GameObject[] desertBushPrefabs;
     [SerializeField] private GameObject[] desertRockPrefabs;
 
     [Header("Desert Generation")]
     [SerializeField] private int cactusCount = 220;
-    [SerializeField] private int desertBushCount = 180;
     [SerializeField] private int desertRockCount = 260;
 
     [SerializeField] private float desertMaximumSlope = 30f;
     [SerializeField] private float desertNoiseScale = 0.002f;
-    [SerializeField] private float desertClusterThreshold = 0.62f;
 
     [SerializeField] private float cactusSpacing = 14f;
-    [SerializeField] private float desertBushSpacing = 8f;
     [SerializeField] private float desertRockSpacing = 10f;
 
     [Header("Swamp Reeds")]
@@ -184,7 +181,11 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
                 int budget = GetPlainsChunkTreeBudget(centreX, centreZ);
                 int target = Mathf.RoundToInt(budget * areaFraction);
-                int maxAttempts = target * 100;
+                int groveCount = PlainsGrove(chunkX, chunkZ, out Vector2 grove);
+                bool useGrove = target <= 2 && groveCount > 0 && grove.x >= left && grove.x < right
+                    && grove.y >= bottom && grove.y < top;
+                if (useGrove) target = groveCount;
+                int maxAttempts = useGrove ? 40 : target * 100;
 
                 if (Application.isPlaying && terrains.Length == 1)
                 {
@@ -197,12 +198,14 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                 {
                     float x = Mathf.Lerp(left, right, (float)random.NextDouble());
                     float z = Mathf.Lerp(bottom, top, (float)random.NextDouble());
-                    Vector2 point = new Vector2(x, z);
-
-                    if (Vector2.Distance(point, worldCentre) < kingdomExclusionRadius)
+                    if (useGrove)
                     {
-                        continue;
+                        x = Mathf.Lerp(grove.x - 17f, grove.x + 17f, (x - left) / (right - left));
+                        z = Mathf.Lerp(grove.y - 17f, grove.y + 17f, (z - bottom) / (top - bottom));
+                        if (x < left || x >= right || z < bottom || z >= top) continue;
                     }
+                    Vector2 point = new Vector2(x, z);
+                    if (Vector2.Distance(point, worldCentre) < kingdomExclusionRadius) continue;
 
                     biomeGenerator.GetBiomeBlend(x, z, out _, out float plains, out _, out _);
 
@@ -211,12 +214,12 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                         continue;
                     }
 
-                    if (random.NextDouble() > GetDistantPlainsTreeChance(x, z))
+                    if (!useGrove && random.NextDouble() >= GetDistantPlainsTreeChance(x, z))
                     {
                         continue;
                     }
 
-                    float spacing = GetDistantPlainsTreeSpacing(x, z);
+                    float spacing = useGrove ? 13f : GetDistantPlainsTreeSpacing(x, z);
                     bool tooClose = false;
 
                     foreach (Vector2 existing in plainsTreePositions)
@@ -268,14 +271,16 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                         GetVegetationParent(x, z, true)
                     );
 
-                    float scale = Mathf.Lerp(4f, 8f, (float)random.NextDouble());
-                    float height = Mathf.Lerp(0.85f, 1.4f, (float)random.NextDouble());
+                    float scale = Mathf.Lerp(4f, 8f, (float)random.NextDouble()) * PlainsTreeSize(x, z);
+                    float height = Mathf.Lerp(1.1f, 1.65f, (float)random.NextDouble());
 
                     tree.transform.localScale = Vector3.Scale(
                         tree.transform.localScale,
                         new Vector3(scale, scale * height, scale)
                     );
 
+                    if (streamedTreeParent && ambience)
+                        ambience.RegisterTree(tree, terrain, position);
                     plainsTreePositions.Add(point);
                     spawned++;
                 }
@@ -347,9 +352,11 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
         SpawnPlainsTrees(terrains, worldCentre, random, minX, maxX, minZ, maxZ);
 
-        float areaMultiplier = GetPlayableAreaMultiplier();
-        SpawnEnvironmentObjects(container.transform, terrains, worldCentre, random, rockPrefabs, Mathf.RoundToInt(rockCount * areaMultiplier), 0.25f, environmentMinimumSpacing);
-        SpawnEnvironmentObjects(container.transform, terrains, worldCentre, random, bushPrefabs, Mathf.RoundToInt(bushCount * areaMultiplier), 0.85f, environmentMinimumSpacing);
+        PlainsRockScatter.Spawn(
+            terrains, worldCentre, random, rockPrefabs,
+            Mathf.RoundToInt(rockCount * GetPlayableAreaMultiplier()),
+            biomeGenerator, plainsTreePositions, kingdomExclusionRadius, GetVegetationParent
+        );
 
         SpawnSnowEnvironment(container.transform, terrains, worldCentre);
         SpawnDesertEnvironment(container.transform, terrains, worldCentre);
@@ -358,220 +365,6 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
         GenerateSwampTrees(terrains, container.transform, random, worldCentre, minX, maxX, minZ, maxZ);
 
         UpdateChunkVisibility();
-    }
-
-    private void SpawnEnvironmentObjects(Transform parent, Terrain[] terrains, Vector2 worldCentre, System.Random random, GameObject[] prefabs, int targetCount, float forestPreference, float minimumSpacing)
-    {
-        if (prefabs == null || prefabs.Length == 0 || targetCount <= 0)
-        {
-            return;
-        }
-
-        bool isBush = forestPreference > 0.5f;
-
-        float minX = float.PositiveInfinity;
-        float minZ = float.PositiveInfinity;
-        float maxX = float.NegativeInfinity;
-        float maxZ = float.NegativeInfinity;
-
-        foreach (Terrain terrain in terrains)
-        {
-            Vector3 origin = terrain.transform.position;
-            Vector3 terrainSize = terrain.terrainData.size;
-
-            minX = Mathf.Min(minX, origin.x);
-            minZ = Mathf.Min(minZ, origin.z);
-            maxX = Mathf.Max(maxX, origin.x + terrainSize.x);
-            maxZ = Mathf.Max(maxZ, origin.z + terrainSize.z);
-        }
-
-        int spawned = 0;
-        int clusterAttempts = 0;
-        int maxClusterAttempts = targetCount * 20;
-
-        while (spawned < targetCount && clusterAttempts < maxClusterAttempts)
-        {
-            clusterAttempts++;
-
-            float centreX = Mathf.Lerp(minX, maxX, (float)random.NextDouble());
-            float centreZ = Mathf.Lerp(minZ, maxZ, (float)random.NextDouble());
-
-            Vector2 clusterCentre = new Vector2(centreX, centreZ);
-
-            float centreDistance = Vector2.Distance(clusterCentre, worldCentre);
-
-            if (centreDistance < kingdomExclusionRadius)
-            {
-                continue;
-            }
-
-            biomeGenerator.GetBiomeBlend(centreX, centreZ, out float snow, out float plains, out float desert, out float swamp);
-
-            if (plains < 0.85f || biomeGenerator.IsInsidePlainsBossArena(centreX, centreZ))
-            {
-                continue;
-            }
-
-            int chunkType = GetPlainsChunkType(centreX, centreZ);
-
-            float clusterChance;
-
-            if (isBush)
-            {
-                clusterChance = chunkType == 2 ? 0.9f : chunkType == 1 ? 0.55f : 0.05f;
-            }
-            else
-            {
-                clusterChance = chunkType == 0 ? 0.9f : chunkType == 1 ? 0.5f : 0.15f;
-            }
-
-            if ((float)random.NextDouble() > clusterChance)
-            {
-                continue;
-            }
-
-            int clusterSize = isBush ? random.Next(5, 13) : random.Next(2, 13);
-            float clusterRadius = isBush ? 18f : 28f;
-
-            List<Vector2> clusterPositions = new List<Vector2>();
-
-            for (int i = 0; i < clusterSize && spawned < targetCount; i++)
-            {
-                bool foundPosition = false;
-                Vector2 point = Vector2.zero;
-                Terrain currentTerrain = null;
-                float y = 0f;
-
-                for (int attempt = 0; attempt < 20; attempt++)
-                {
-                    float angle = (float)random.NextDouble() * Mathf.PI * 2f;
-                    float distance = Mathf.Sqrt((float)random.NextDouble()) * clusterRadius;
-
-                    float x = centreX + Mathf.Cos(angle) * distance;
-                    float z = centreZ + Mathf.Sin(angle) * distance;
-
-                    point = new Vector2(x, z);
-                    if (!isBush)
-                    {
-                        bool nearTree = false;
-
-                        foreach (Vector2 treePosition in plainsTreePositions)
-                        {
-                            if (Vector2.Distance(point, treePosition) < 12f)
-                            {
-                                nearTree = true;
-                                break;
-                            }
-                        }
-
-                        if (nearTree)
-                        {
-                            continue;
-                        }
-                    }
-
-                    float distanceFromWorldCentre = Vector2.Distance(point, worldCentre);
-
-                    if (distanceFromWorldCentre < kingdomExclusionRadius)
-                    {
-                        continue;
-                    }
-
-                    biomeGenerator.GetBiomeBlend(x, z, out float pointSnow, out float pointPlains, out float pointDesert, out float pointSwamp);
-
-                    if (pointPlains < 0.85f || biomeGenerator.IsInsidePlainsBossArena(x, z))
-                    {
-                        continue;
-                    }
-
-                    currentTerrain = null;
-
-                    foreach (Terrain terrain in terrains)
-                    {
-                        Vector3 origin = terrain.transform.position;
-                        Vector3 candidateSize = terrain.terrainData.size;
-
-                        if (x >= origin.x && x <= origin.x + candidateSize.x && z >= origin.z && z <= origin.z + candidateSize.z)
-                        {
-                            currentTerrain = terrain;
-                            break;
-                        }
-                    }
-
-                    if (currentTerrain == null)
-                    {
-                        continue;
-                    }
-
-                    Vector3 terrainOrigin = currentTerrain.transform.position;
-                    Vector3 terrainSize = currentTerrain.terrainData.size;
-
-                    float u = Mathf.Clamp01((x - terrainOrigin.x) / terrainSize.x);
-                    float v = Mathf.Clamp01((z - terrainOrigin.z) / terrainSize.z);
-                    float slope = currentTerrain.terrainData.GetSteepness(u, v);
-
-                    if (isBush && slope > 15f)
-                    {
-                        continue;
-                    }
-
-                    if (!isBush && slope > 35f)
-                    {
-                        continue;
-                    }
-
-                    bool tooClose = false;
-
-                    foreach (Vector2 placed in clusterPositions)
-                    {
-                        if (Vector2.Distance(point, placed) < minimumSpacing)
-                        {
-                            tooClose = true;
-                            break;
-                        }
-                    }
-
-                    if (tooClose)
-                    {
-                        continue;
-                    }
-
-                    if (!isBush)
-                    {
-                        float slopeChance = Mathf.Lerp(0.4f, 1f, Mathf.InverseLerp(0f, 25f, slope));
-
-                        if ((float)random.NextDouble() > slopeChance)
-                        {
-                            continue;
-                        }
-                    }
-
-                    y = currentTerrain.SampleHeight(new Vector3(x, 0f, z)) + terrainOrigin.y;
-                    foundPosition = true;
-                    break;
-                }
-
-                if (!foundPosition)
-                {
-                    continue;
-                }
-
-                GameObject prefab = prefabs[random.Next(prefabs.Length)];
-
-                if (prefab == null)
-                {
-                    continue;
-                }
-
-                GameObject instance = Instantiate(prefab, new Vector3(point.x, y, point.y), Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f), GetVegetationParent(point.x, point.y, false));
-
-                float scale = Mathf.Lerp(2f, 4f, (float)random.NextDouble());
-                instance.transform.localScale *= scale;
-
-                clusterPositions.Add(point);
-                spawned++;
-            }
-        }
     }
 
     private void SpawnSnowEnvironment(Transform parent, Terrain[] terrains, Vector2 worldCentre)
@@ -983,8 +776,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
     private void SpawnDesertEnvironment(Transform parent, Terrain[] terrains, Vector2 worldCentre)
     {
         SpawnDesertCactusClusters(terrains, worldCentre);
-        SpawnDesertObjects(parent, terrains, worldCentre, desertBushPrefabs, DetailBudget(desertBushCount, 401), desertBushSpacing, 1);
-        SpawnDesertObjects(parent, terrains, worldCentre, desertRockPrefabs, DetailBudget(desertRockCount, 503), desertRockSpacing, 2);
+        SpawnDesertRocks(terrains, worldCentre, desertRockPrefabs,
+            DetailBudget(desertRockCount, 503), desertRockSpacing);
     }
 
     private void SpawnDesertCactusClusters(Terrain[] terrains, Vector2 worldCentre)
@@ -1168,15 +961,15 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
         }
     }
 
-    private void SpawnDesertObjects(Transform parent, Terrain[] terrains, Vector2 worldCentre, GameObject[] prefabs, int targetCount, float minimumSpacing, int objectType)
+    private void SpawnDesertRocks(Terrain[] terrains, Vector2 worldCentre,
+        GameObject[] prefabs, int targetCount, float minimumSpacing)
     {
         if (prefabs == null || prefabs.Length == 0 || targetCount <= 0)
         {
             return;
         }
 
-        bool isBush = objectType == 1;
-        System.Random random = DetailRandom(12037 + objectType * 7919);
+        System.Random random = DetailRandom(27875);
 
         float minX = float.PositiveInfinity;
         float minZ = float.PositiveInfinity;
@@ -1227,7 +1020,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
             foreach (Vector2 existingCentre in clusterCentres)
             {
-                if (Vector2.Distance(clusterCentre, existingCentre) < (isBush ? 95f : 130f))
+                if (Vector2.Distance(clusterCentre, existingCentre) < 130f)
                 {
                     nearCluster = true;
                     break;
@@ -1265,13 +1058,9 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
             float centreV = Mathf.Clamp01((centreZ - centreOrigin.z) / centreSize.z);
             float centreSlope = centreTerrain.terrainData.GetSteepness(centreU, centreV);
 
-            float regionNoise = Mathf.PerlinNoise(centreX * desertNoiseScale + biomeGenerator.seed * 0.137f + 173f, centreZ * desertNoiseScale + biomeGenerator.seed * 0.293f + 291f);
-            float scrubDensity = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(desertClusterThreshold - 0.12f, desertClusterThreshold + 0.15f, regionNoise));
-
             float patchNoise = Mathf.PerlinNoise(centreX * 0.0018f + biomeGenerator.seed * 0.17f, centreZ * 0.0018f + biomeGenerator.seed * 0.23f);
 
-            float clusterChance = isBush ? Mathf.Lerp(0.02f, 0.75f, scrubDensity) : Mathf.Lerp(0.08f, 0.85f, Mathf.InverseLerp(2f, 25f, centreSlope));
-
+            float clusterChance = Mathf.Lerp(0.08f, 0.85f, Mathf.InverseLerp(2f, 25f, centreSlope));
             clusterChance *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.3f, 0.7f, patchNoise));
 
             if ((float)random.NextDouble() > clusterChance)
@@ -1279,8 +1068,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                 continue;
             }
 
-            int clusterSize = isBush ? random.Next(1, 13) : random.Next(1, 10);
-            float clusterRadius = isBush ? Mathf.Lerp(8f, 40f, (float)random.NextDouble()) : Mathf.Lerp(10f, 55f, (float)random.NextDouble());
+            int clusterSize = random.Next(1, 10);
+            float clusterRadius = Mathf.Lerp(10f, 55f, (float)random.NextDouble());
 
             int clusterSpawned = 0;
 
@@ -1355,12 +1144,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     float v = Mathf.Clamp01((z - terrainOrigin.z) / terrainSize.z);
                     float slope = currentTerrain.terrainData.GetSteepness(u, v);
 
-                    if (isBush && slope > 18f)
-                    {
-                        continue;
-                    }
-
-                    if (!isBush && slope > 38f)
+                    if (slope > 38f)
                     {
                         continue;
                     }
@@ -1376,7 +1160,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
                     GameObject instance = Instantiate(prefab, new Vector3(x, y, z), Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f), GetVegetationParent(x, z, false));
 
-                    float scale = isBush ? Mathf.Lerp(2.5f, 4f, (float)random.NextDouble()) : Mathf.Lerp(4f, 6f, (float)random.NextDouble());
+                    float scale = Mathf.Lerp(4f, 6f, (float)random.NextDouble());
                     instance.transform.localScale *= scale;
 
                     placedPositions.Add(point);
@@ -1424,6 +1208,18 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
         runtimeRadius = radius;
     }
 
+    private bool AllowsPlainsDetail(Vector2 p)
+    {
+        if (!streaming || (p - biomeGenerator.WorldCentre).sqrMagnitude >
+            runtimeRadius * runtimeRadius || (p - biomeGenerator.WorldCentre).sqrMagnitude <
+            kingdomExclusionRadius * kingdomExclusionRadius) return false;
+        if ((p - crashCentre).sqrMagnitude < crashClearance * crashClearance ||
+            (p - landing).sqrMagnitude < 25f || biomeGenerator.IsInsidePlainsBossArena(p.x, p.y)) return false;
+        return !(biomeGenerator.SnowCave && biomeGenerator.SnowCave.InApproach(p)) &&
+            !biomeGenerator.InShrineClearing(p) && !biomeGenerator.InsideVillageClearing(p)
+            && !biomeGenerator.InsideSwampTreeClearing(p);
+    }
+
     private void ClearReservedGround(Transform group)
     {
         foreach (Transform item in group)
@@ -1447,6 +1243,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
     public void BeginEnvironmentStreaming()
     {
         streaming = true;
+        if (!ambience) ambience = gameObject.AddComponent<PlainsAmbience>();
+        ambience.Initialise(biomeGenerator, plainsVisuals, AllowsPlainsDetail);
         Transform baked = transform.Find("GeneratedVegetation");
         if (baked != null && baked.gameObject.activeSelf)
         {
@@ -1458,6 +1256,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
     public void EndEnvironmentStreaming()
     {
         streaming = false;
+        if (ambience) ambience.StopStreaming();
         if (hiddenVegetation != null)
         {
             hiddenVegetation.SetActive(true);
@@ -1529,13 +1328,10 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
             GenerateSwampTrees(terrains, trees.transform, random, worldCentre, minX, maxX, minZ, maxZ);
 
-            SpawnEnvironmentObjects(
-                details.transform, terrains, worldCentre, DetailRandom(1009),
-                rockPrefabs, DetailBudget(rockCount, 101), 0.25f, environmentMinimumSpacing
-            );
-            SpawnEnvironmentObjects(
-                details.transform, terrains, worldCentre, DetailRandom(2017),
-                bushPrefabs, DetailBudget(bushCount, 211), 0.85f, environmentMinimumSpacing
+            PlainsRockScatter.Spawn(
+                terrains, worldCentre, DetailRandom(1009), rockPrefabs,
+                DetailBudget(rockCount, 101), biomeGenerator,
+                plainsTreePositions, kingdomExclusionRadius, GetVegetationParent
             );
             SpawnSnowRockClusters(terrains, worldCentre);
             SpawnDesertEnvironment(details.transform, terrains, worldCentre);
@@ -1545,6 +1341,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
             );
             ClearReservedGround(trees.transform);
             ClearReservedGround(details.transform);
+            if (ambience) ambience.Track(tile);
         }
         finally
         {
@@ -1619,37 +1416,6 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                 chunk.gameObject.SetActive(shouldBeActive);
             }
         }
-    }
-
-    private int GetPlainsChunkType(float x, float z)
-    {
-        float size = Mathf.Max(1f, chunkSize);
-
-        float centreX = (Mathf.Floor(x / size) + 0.5f) * size;
-        float centreZ = (Mathf.Floor(z / size) + 0.5f) * size;
-
-        float noise = Mathf.PerlinNoise(centreX * forestNoiseScale + biomeGenerator.seed * 0.137f + 173f, centreZ * forestNoiseScale + biomeGenerator.seed * 0.293f + 291f);
-
-        if (noise >= 0.55f)
-        {
-            return 2;
-        }
-
-        if (noise >= 0.42f)
-        {
-            return 1;
-        }
-
-        return 0;
-    }
-
-    private int GetPlainsChunkTreeBudget(float x, float z)
-    {
-        float noise = Mathf.PerlinNoise(x * forestNoiseScale + biomeGenerator.seed * 0.137f + 173f, z * forestNoiseScale + biomeGenerator.seed * 0.293f + 291f);
-
-        float density = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 0.65f, noise));
-
-        return Mathf.RoundToInt(Mathf.Lerp(8f, 110f, density));
     }
 
     private void GenerateSwampReeds(Terrain[] terrains, Transform parent, System.Random random, Vector2 worldCentre, float minX, float maxX, float minZ, float maxZ)
@@ -1901,6 +1667,42 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
         return GetPlainsChunkTreeBudget(x, z);
     }
 
+    public float PlainsCover(float x, float z, int seed)
+    {
+        float broad = Mathf.PerlinNoise(x * forestNoiseScale + seed * .137f + 173f,
+                                        z * forestNoiseScale + seed * .293f + 291f);
+        float detail = Mathf.PerlinNoise(x * .007f + 91f, z * .007f + 233f);
+        float noise = broad + (detail - .5f) * .12f;
+        return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(forestThreshold - .055f, forestThreshold + .15f, noise));
+    }
+
+    public float PlainsTreeSize(float x, float z)
+    {
+        return Mathf.Lerp(.73f, 1.05f, PlainsCover(x, z, biomeGenerator.seed));
+    }
+
+    private int GetPlainsChunkTreeBudget(float x, float z)
+    {
+        float r = chunkSize * .34f;
+        int seed = biomeGenerator.seed;
+        float cover = (PlainsCover(x, z, seed) * 2f + PlainsCover(x - r, z - r, seed)
+            + PlainsCover(x + r, z - r, seed) + PlainsCover(x - r, z + r, seed)
+            + PlainsCover(x + r, z + r, seed)) / 6f;
+        return Mathf.RoundToInt(75f * cover);
+    }
+
+    // A single deterministic centre for each full world cell, including split tiles.
+    public int PlainsGrove(int cx, int cz, out Vector2 point)
+    {
+        float size = Mathf.Max(1f, chunkSize);
+        var roll = new System.Random(unchecked(biomeGenerator.seed ^ cx * 73856093 ^ cz * 19349663 ^ 4093));
+        point = new Vector2((cx + .2f + .6f * (float)roll.NextDouble()) * size,
+                            (cz + .2f + .6f * (float)roll.NextDouble()) * size);
+        if (roll.NextDouble() >= meadowGroveChance || PlainsCover(point.x, point.y, biomeGenerator.seed) > .08f)
+            return 0;
+        return roll.Next(1, 5);
+    }
+
     public int GetDistantSnowTreeBudget(float x, float z)
     {
         float noise = Mathf.PerlinNoise(x * snowForestNoiseScale + biomeGenerator.seed * 0.131f + 241f, z * snowForestNoiseScale + biomeGenerator.seed * 0.217f + 617f);
@@ -1912,15 +1714,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
     public float GetDistantPlainsTreeChance(float x, float z)
     {
-        float forestNoise = Mathf.PerlinNoise(x * forestNoiseScale + biomeGenerator.seed * 0.137f + 173f, z * forestNoiseScale + biomeGenerator.seed * 0.293f + 291f);
-        float forestDensity = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(forestThreshold, forestThreshold + 0.2f, forestNoise));
-
-        float woodlandNoise = Mathf.PerlinNoise(x * woodlandNoiseScale + biomeGenerator.seed * 0.173f + 391f, z * woodlandNoiseScale + biomeGenerator.seed * 0.227f + 617f);
-        float woodlandMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(woodlandThreshold, woodlandThreshold + 0.15f, woodlandNoise));
-
-        float combinedDensity = Mathf.Max(forestDensity, woodlandMask * woodlandDensity);
-
-        return Mathf.Lerp(scatteredTreeChance, 0.95f, combinedDensity);
+        return .95f * PlainsCover(x, z, biomeGenerator.seed);
     }
 
     public float GetDistantPlainsTreeSpacing(float x, float z)

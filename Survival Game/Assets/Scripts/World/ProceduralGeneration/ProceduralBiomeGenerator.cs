@@ -70,6 +70,10 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     public TerrainLayer swampLayer;
     public TerrainLayer mudLayer;
 
+    [Header("Plains ground")]
+    [Tooltip("Strength of woodland, dry grass and outcrop colours. Zero restores the original grass.")]
+    [Range(0f, 1f)] public float plainsGroundBlend = 0.7f;
+
     [Header("Radial Biome Generation")]
     [Range(1f, 40f)] public float biomeAngleBlend = 12f;
     [Range(0f, 45f)] public float biomeAngleWarp = 25f;
@@ -486,22 +490,22 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     }
 
     [ContextMenu("Generate World")]
-        public void GenerateWorld()
-            {
-                if (Stranded.Core.GameSession.HasSeed)
-                {
-                    seed = Stranded.Core.GameSession.Seed;
-                }
+    public void GenerateWorld()
+    {
+        if (Stranded.Core.GameSession.HasSeed)
+        {
+            seed = Stranded.Core.GameSession.Seed;
+        }
 
-                if (Application.isPlaying && TryGetComponent(out ProceduralTerrainStreamer streamer)
-                    && streamer.isActiveAndEnabled)
-                {
-                    Debug.LogWarning("Generate World is an Edit Mode preview while streaming is enabled.", this);
-                    return;
-                }
+        if (Application.isPlaying && TryGetComponent(out ProceduralTerrainStreamer streamer)
+            && streamer.isActiveAndEnabled)
+        {
+            Debug.LogWarning("Generate World is an Edit Mode preview while streaming is enabled.", this);
+            return;
+        }
 
-            if (!Application.isPlaying)
-                {
+        if (!Application.isPlaying)
+        {
             Terrain[] playableTerrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
             bool needsResize = false;
@@ -673,7 +677,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     /// Initialises terrain sampling using the existing world settings.
     /// Reconstructs the biome order, noise offsets and world centre
     /// so distant terrain can generate without regenerating the main tiles.
-    private bool InitialiseWorldSampling() {
+    private bool InitialiseWorldSampling()
+    {
 
         if (Stranded.Core.GameSession.HasSeed)
         {
@@ -961,10 +966,47 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
                 splatmap[z, x, (int)Biome.Snow] -= rockWeight;
                 splatmap[z, x, 4] = rockWeight;
+
+                float grass = splatmap[z, x, (int)Biome.Plains];
+                if (grass > 0f && plainsGroundBlend > 0f)
+                {
+                    PlainsGroundWeights(worldX, worldZ, slope, grass,
+                        out float soil, out float stone, out float dry);
+                    splatmap[z, x, (int)Biome.Plains] -= soil + stone + dry;
+                    splatmap[z, x, 5] += soil;
+                    splatmap[z, x, 4] += stone;
+                    splatmap[z, x, (int)Biome.Desert] += dry;
+                }
             }
         }
 
         data.SetAlphamaps(region.x, region.y, splatmap);
+    }
+
+    // World coordinates keep the same patterns on both sides of tile boundaries.
+    public float PlainsOutcrop(float x, float z, float slope)
+    {
+        float patch = SampleNoise(x, z, 0.008f, 761f, 431f) * .74f
+                    + SampleNoise(x, z, 0.023f, 153f, 769f) * .26f;
+        float stone = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.54f, .73f, patch));
+        return Mathf.Max(stone, Mathf.InverseLerp(9f, 29f, slope));
+    }
+
+    public void PlainsGroundWeights(float x, float z, float slope, float grass,
+        out float soil, out float stone, out float dry)
+    {
+        soil = stone = dry = 0f;
+        if (grass <= 0f || plainsGroundBlend <= 0f) return;
+        float amount = grass * Mathf.Clamp01(plainsGroundBlend);
+        float cover = environmentSpawner != null ? environmentSpawner.PlainsCover(x, z, seed) : 0f;
+        cover *= 1f - Mathf.InverseLerp(8f, 18f, slope);
+        float patch = PlainsOutcrop(x, z, slope);
+        float hill = Mathf.InverseLerp(18f, 40f, slope);
+        float warmth = Mathf.InverseLerp(.4f, .75f, SampleNoise(x, z, .004f, 357f, 151f));
+        // The three fractions sum to at most 0.94, even at full strength.
+        if (mudLayer != null) soil = amount * (.23f * cover + .05f * patch);
+        if (rockLayer != null) stone = amount * (.14f * patch + .40f * hill);
+        if (desertLayer != null) dry = amount * .12f * warmth * (1f - cover);
     }
 
     public float GetSwampMudMask(float x, float z, float worldHeight)

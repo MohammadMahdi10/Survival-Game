@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
-public class ExplorationMap : MonoBehaviour
+public partial class ExplorationMap : MonoBehaviour
 {
     [Header("World References")]
     public ProceduralTerrainStreamer streamer;
@@ -790,7 +790,8 @@ public class ExplorationMap : MonoBehaviour
     {
         float visibility;
 
-        if (Unlocked(biomes[index]))
+        if (Unlocked(biomes[index]) &&
+            !pendingReveals.Contains(biomes[index]))
         {
             visibility = 1f;
         }
@@ -867,6 +868,9 @@ public class ExplorationMap : MonoBehaviour
 
     private void RefreshMinimap()
     {
+        if (streamer && streamer.IsInsideCave)
+            return;
+
         Vector2 position = PlayerPosition();
 
         for (int y = 0; y < MiniSize; y++)
@@ -900,6 +904,9 @@ public class ExplorationMap : MonoBehaviour
 
     private void RefreshWorldMap()
     {
+        if (animatingReveal)
+            return;
+
         if (!worldTexture || worldPixels == null)
             return;
 
@@ -936,14 +943,20 @@ public class ExplorationMap : MonoBehaviour
         if (!ready || !player || !streamer)
             return;
 
+        CheckRegionUnlocks();
+
+        if (revealPlaying)
+            return;
+
         if (streamer.IsInsideCave)
         {
-            hasLastPosition = false;
-
-            if (mapOpen)
-                CloseMap();
-
+            UpdateCaveMap();
             return;
+        }
+
+        if (inCaveMode)
+        {
+            ExitCaveMapMode();
         }
 
         if (mapOpen && worldMapUI && worldMapUI.IsEditingWaypoint)
@@ -1372,7 +1385,21 @@ public class ExplorationMap : MonoBehaviour
 
     private void OnDisable()
     {
-        CloseMap();
+        if (caveMapOpen)
+            CloseCaveMap();
+        StopAllCoroutines();
+
+        if (CinematicPlaying && revealPlaying)
+        {
+            FinishRegionReveal();
+        }
+        else
+        {
+            CloseMap();
+
+            revealPlaying = false;
+            animatingReveal = false;
+        }
     }
 
     private void OnDestroy()
@@ -1391,6 +1418,8 @@ public class ExplorationMap : MonoBehaviour
 
         if (arrowSprite)
             Destroy(arrowSprite);
+
+        DisposeCaveMap();
     }
 
     private void LateUpdate()
@@ -1398,7 +1427,7 @@ public class ExplorationMap : MonoBehaviour
         if (!ready || !player || !streamer)
             return;
 
-        bool visible = !mapOpen && !streamer.IsInsideCave;
+        bool visible = !mapOpen;
 
         if (minimapRoot != null &&
             minimapRoot.activeSelf != visible)
@@ -1514,5 +1543,26 @@ public class ExplorationMap : MonoBehaviour
                 trackedLandmarkPosition,
                 position
             ) < .1f;
+    }
+
+    public void ToggleMapFromButton()
+    {
+        if (!ready || !streamer || revealPlaying)
+            return;
+
+        if (streamer.IsInsideCave)
+        {
+            if (caveMapOpen)
+                CloseCaveMap();
+            else
+                OpenCaveMap();
+
+            return;
+        }
+
+        if (mapOpen)
+            CloseMap();
+        else
+            OpenMap();
     }
 }

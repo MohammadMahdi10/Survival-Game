@@ -18,6 +18,9 @@ public class CameraMovement : MonoBehaviour
 
     private void Update()
     {
+        if (ExplorationMap.CinematicPlaying)
+            return;
+
         // Prevent camera movement and cursor locking
         // while interacting with the world map.
         if (ExplorationMap.MapOpen)
