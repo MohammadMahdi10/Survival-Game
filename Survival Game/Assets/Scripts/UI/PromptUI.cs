@@ -1,10 +1,9 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
-/// Shows short on-screen messages (e.g. what was picked up) as small toasts that
-/// slide in, stack above each other and fade out.
+/// Shows short on-screen messages (e.g. what was picked up) above the hotbar. The
+/// newest is at the bottom, older ones move up, and each fades out after a moment.
 /// Uses a static instance so any script can report feedback with one call,
 /// without every system needing its own reference to the UI.
 public class PromptUI : MonoBehaviour
@@ -16,22 +15,17 @@ public class PromptUI : MonoBehaviour
     [SerializeField] private float fadeTime = 0.5f;
 
     private const int MaxToasts = 4;
-    private const float BaseY = 115f;      // above the hotbar
-    private const float Spacing = 56f;
-    private const float Height = 46f;
+    private const float BaseY = 160f;      // clear of the hotbar and the held-item name
+    private const float Height = 42f;
+    private const float Spacing = 48f;
 
-    /// One message on screen: its object, timers and the springs that move it.
+    /// One message on screen and how long it has left.
     private class Toast
     {
         public string message;
         public RectTransform rect;
         public CanvasGroup group;
-        public TMP_Text label;
         public float timer;
-        public float age;
-        public Spring y;
-        public Spring punch;
-        public bool leaving;
     }
 
     private readonly List<Toast> toasts = new();   // oldest first
@@ -65,117 +59,66 @@ public class PromptUI : MonoBehaviour
             if (!string.IsNullOrWhiteSpace(line)) Instance.Add(line.Trim());
     }
 
-    /// Adds a toast. A message already showing is refreshed instead, and the oldest toast leaves if there are too many.
+    /// Adds a toast. A message already showing just gets its time back, and the oldest
+    /// is removed if there are too many.
     private void Add(string message)
     {
         float life = showTime + fadeTime;
 
         foreach (var existing in toasts)
         {
-            if (existing.message != message || existing.leaving) continue;
+            if (existing.message != message) continue;
             existing.timer = life;
-            existing.punch.Kick(5f);
             return;
         }
+
+        if (toasts.Count >= MaxToasts) Remove(0);
 
         var toast = Build(message);
         toast.timer = life;
         toasts.Add(toast);
-
-        // Too many on screen: the oldest leaves early.
-        int alive = 0;
-        foreach (var t in toasts) if (!t.leaving) alive++;
-        for (int i = 0; i < toasts.Count && alive > MaxToasts; i++)
-        {
-            if (toasts[i].leaving) continue;
-            toasts[i].timer = Mathf.Min(toasts[i].timer, fadeTime);
-            alive--;
-        }
     }
 
-    /// Creates a toast's pill (background, border, dot and text), sized to fit its message.
+    /// Deletes one toast.
+    private void Remove(int index)
+    {
+        Destroy(toasts[index].rect.gameObject);
+        toasts.RemoveAt(index);
+    }
+
+    /// Creates a toast: text on a flat strip, sized to fit its message.
     private Toast Build(string message)
     {
-        var go = new GameObject("Toast", typeof(RectTransform), typeof(CanvasGroup), typeof(Image));
-        go.transform.SetParent(root, false);
+        var rect = UITheme.MakeImage(root, "Toast", null, UITheme.PanelFill).rectTransform;
+        var group = rect.gameObject.AddComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
 
-        var rect = (RectTransform)go.transform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0f);
-        rect.pivot = new Vector2(0.5f, 0f);
-
-        var background = go.GetComponent<Image>();
-        background.sprite = UITheme.Rounded(22);
-        background.type = Image.Type.Sliced;
-        background.color = new Color(0.05f, 0.085f, 0.10f, 0.92f);
-        background.raycastTarget = false;
-
-        var border = UITheme.MakeImage(rect, "Border", UITheme.RoundedOutline(22, 2), UITheme.PanelBorder);
-        UITheme.Stretch(border.rectTransform);
-
-        var dot = UITheme.MakeImage(rect, "Dot", UITheme.Circle(), UITheme.Accent);
-        UITheme.Anchor(dot.rectTransform, new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f),
-                       new Vector2(20f, 0f), new Vector2(10f, 10f));
-
-        var label = UITheme.MakeText(rect, "Label", 24f, UITheme.TextPrimary, TextAlignmentOptions.Center, FontStyles.Bold);
+        UITheme.AddBorder(rect, UITheme.SlotBorderWidth, UITheme.PanelBorder);
+        var label = UITheme.MakeText(rect, "Label", 24f, UITheme.TextPrimary, TextAlignmentOptions.Center);
         label.text = message;
         UITheme.Stretch(label.rectTransform);
 
-        // Size the pill to the text, so short messages stay small.
-        float width = label.GetPreferredValues(message).x + 62f;
-        rect.sizeDelta = new Vector2(Mathf.Max(120f, width), Height);
-        label.rectTransform.offsetMin = new Vector2(34f, 0f);
-        label.rectTransform.offsetMax = new Vector2(-18f, 0f);
+        UITheme.Anchor(rect, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, BaseY),
+                       new Vector2(label.GetPreferredValues(message).x + 32f, Height));
 
-        var toast = new Toast
-        {
-            message = message,
-            rect = rect,
-            group = go.GetComponent<CanvasGroup>(),
-            label = label,
-            y = new Spring(BaseY - 30f),   // starts a little low and rises into place
-            punch = new Spring(0f)
-        };
-        toast.group.alpha = 0f;
-        toast.group.blocksRaycasts = false;
-        return toast;
+        return new Toast { message = message, rect = rect, group = group };
     }
 
-    /// Slides toasts up as newer ones arrive and fades them out at the end of their time.
-    /// Uses unscaled time so messages still animate while the game is paused.
+    /// Stacks the toasts and fades each one out at the end of its time.
+    /// Uses unscaled time so messages still disappear while the game is paused.
     private void Update()
     {
-        float dt = Time.unscaledDeltaTime;
-
-        // The newest toast sits lowest; older ones are pushed up.
-        int slot = 0;
         for (int i = toasts.Count - 1; i >= 0; i--)
         {
-            var t = toasts[i];
-            t.age += dt;
-            t.timer -= dt;
-            if (t.timer <= fadeTime) t.leaving = true;
-
-            float target = BaseY + slot * Spacing;
-            t.y.Step(target, dt, 12f, 0.75f);
-            t.punch.Step(0f, dt, 16f, 0.5f);
-
-            float fadeIn = Mathf.Clamp01(t.age / 0.15f);
-            float fadeOut = Mathf.Clamp01(t.timer / fadeTime);
-            t.group.alpha = Mathf.Min(fadeIn, fadeOut);
-
-            // Leaving toasts drift up a little as they fade.
-            float drift = (1f - fadeOut) * 14f;
-            t.rect.anchoredPosition = new Vector2(0f, t.y.value + drift);
-            t.rect.localScale = Vector3.one * (1f + t.punch.value * 0.02f);
-
-            if (!t.leaving) slot++;
+            toasts[i].timer -= Time.unscaledDeltaTime;
+            if (toasts[i].timer <= 0f) Remove(i);
         }
 
-        for (int i = toasts.Count - 1; i >= 0; i--)
+        for (int i = 0; i < toasts.Count; i++)
         {
-            if (toasts[i].timer > 0f) continue;
-            Destroy(toasts[i].rect.gameObject);
-            toasts.RemoveAt(i);
+            int fromBottom = toasts.Count - 1 - i;
+            toasts[i].rect.anchoredPosition = new Vector2(0f, BaseY + fromBottom * Spacing);
+            toasts[i].group.alpha = Mathf.Clamp01(toasts[i].timer / fadeTime);
         }
     }
 }

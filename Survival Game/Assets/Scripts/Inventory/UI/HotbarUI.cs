@@ -6,9 +6,9 @@ using UnityEngine;
 /// GridInventory and Hotbar. Positioning is done in code so the scene object
 /// only needs this script.
 ///
-/// The selected slot floats up, and the name of the held item fades in above the
-/// bar for a moment whenever the selection changes. The bar fades out while the
-/// inventory menu is open, because the menu shows the same slots.
+/// The name of the held item shows above the bar for a moment whenever the
+/// selection changes. The bar hides while the inventory menu is open, because
+/// the menu shows the same slots.
 public class HotbarUI : MonoBehaviour
 {
     [SerializeField] private GridInventory inventory;
@@ -18,7 +18,7 @@ public class HotbarUI : MonoBehaviour
     [SerializeField] private float bottomMargin = 20f;
     [SerializeField] private float nameShowTime = 1.6f;
 
-    private const float SelectedLift = 10f;
+    private const float NameFadeTime = 0.25f;
 
     private InventorySlotUI[] slots;
     private CanvasGroup group;
@@ -26,10 +26,8 @@ public class HotbarUI : MonoBehaviour
 
     private TMP_Text nameLabel;
     private float nameTimer;
-    private float nameAlpha;
-    private Spring nameOffset = new Spring(0f);
 
-    /// Builds the bar in code: the glass backdrop, nine slots with number labels, and the held-item name.
+    /// Builds the bar in code: nine slots with number labels, and the held-item name.
     private void Awake()
     {
         float step = slotSize + spacing;
@@ -45,15 +43,6 @@ public class HotbarUI : MonoBehaviour
         group.interactable = false;
         group.blocksRaycasts = false; // the HUD must never block clicks or aiming
 
-        // Glass backdrop a little larger than the slots.
-        const float pad = 11f;
-        var card = UITheme.MakeCard(transform, "Backdrop", width, slotSize, null, 22);
-        card.anchorMin = Vector2.zero;
-        card.anchorMax = Vector2.one;
-        card.offsetMin = new Vector2(-pad, -pad);
-        card.offsetMax = new Vector2(pad, pad);
-        card.SetAsFirstSibling();
-
         slots = new InventorySlotUI[GridInventory.HotbarSize];
         for (int i = 0; i < slots.Length; i++)
         {
@@ -62,16 +51,17 @@ public class HotbarUI : MonoBehaviour
             slots[i].SetHotkey((i + 1).ToString());
         }
 
-        nameLabel = UITheme.MakeText(transform, "HeldName", 28f, UITheme.TextPrimary,
+        // Outlined because it sits directly on top of the game world.
+        nameLabel = UITheme.MakeText(transform, "HeldName", 26f, UITheme.TextPrimary,
                                      TextAlignmentOptions.Center, FontStyles.Bold);
-        nameLabel.outlineWidth = 0.22f;
+        nameLabel.outlineWidth = 0.2f;
         nameLabel.outlineColor = new Color32(0, 0, 0, 255);
         UITheme.Anchor(nameLabel.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 0f),
-                       new Vector2(0f, 34f), new Vector2(700f, 40f));
+                       new Vector2(0f, 8f), new Vector2(700f, 32f));
         nameLabel.alpha = 0f;
     }
 
-    /// Finds the menu so the bar can fade out while it is open.
+    /// Finds the menu so the bar can hide while it is open.
     private void Start()
     {
         menu = FindFirstObjectByType<MenuTabs>(FindObjectsInactive.Include);
@@ -92,15 +82,13 @@ public class HotbarUI : MonoBehaviour
         hotbar.SelectionChanged -= OnSelectionChanged;
     }
 
-    /// Copies the first nine inventory slots onto the bar and lifts the selected one.
+    /// Copies the first nine inventory slots onto the bar and frames the selected one.
     private void Refresh()
     {
         for (int i = 0; i < slots.Length; i++)
         {
-            bool isSelected = i == hotbar.SelectedIndex;
             slots[i].SetStack(inventory.GetSlot(i));
-            slots[i].SetSelected(isSelected);
-            slots[i].SetLift(isSelected ? SelectedLift : 0f);
+            slots[i].SetSelected(i == hotbar.SelectedIndex);
         }
     }
 
@@ -111,33 +99,17 @@ public class HotbarUI : MonoBehaviour
         Refresh();
 
         ItemStack held = hotbar.SelectedStack;
-        if (held.IsEmpty)
-        {
-            nameTimer = 0f;
-            return;
-        }
-
-        nameLabel.text = ItemInfo.GetName(held.type);
-        nameLabel.color = Color.Lerp(UITheme.TextPrimary, ItemInfo.GetColor(held.type), 0.35f);
-        nameTimer = nameShowTime;
-        nameOffset.value = -10f;
-        nameOffset.velocity = 0f;
+        nameTimer = held.IsEmpty ? 0f : nameShowTime;
+        if (!held.IsEmpty) nameLabel.text = ItemInfo.GetName(held.type);
     }
 
-    /// Fades the bar with the menu and animates the held-item name (fade in, hold, fade out).
+    /// Hides the bar while the menu is open, and fades the item name out at the end of its time.
     private void Update()
     {
-        float dt = Time.unscaledDeltaTime;
-
-        // Fade the whole bar out while the menu is open.
         bool menuOpen = menu != null && menu.gameObject.activeInHierarchy;
-        group.alpha = Mathf.MoveTowards(group.alpha, menuOpen ? 0f : 1f, dt * 8f);
+        group.alpha = menuOpen ? 0f : 1f;
 
-        // Held item name: fade in, hold, fade out.
-        if (nameTimer > 0f) nameTimer -= dt;
-        nameAlpha = Mathf.MoveTowards(nameAlpha, nameTimer > 0f ? 1f : 0f, dt * (nameTimer > 0f ? 9f : 3.5f));
-        nameLabel.alpha = nameAlpha;
-        nameOffset.Step(0f, dt, 16f, 0.8f);
-        nameLabel.rectTransform.anchoredPosition = new Vector2(0f, 34f + nameOffset.value);
+        nameTimer = Mathf.Max(0f, nameTimer - Time.unscaledDeltaTime);
+        nameLabel.alpha = Mathf.Clamp01(nameTimer / NameFadeTime);
     }
 }

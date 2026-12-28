@@ -24,14 +24,10 @@ public static class ItemIcons
         return sprite;
     }
 
-    /// Paints an item's icon: a soft shadow, then the shape that matches the item type.
+    /// Paints the shape that matches the item type.
     private static Sprite Paint(ItemType type)
     {
         var p = new Painter();
-
-        // Soft contact shadow under every icon.
-        p.Fill(v => Painter.Ellipse(v, new Vector2(64f, 13f), new Vector2(34f, 7f)),
-               Painter.Solid(new Color(0f, 0f, 0f, 0.30f)));
 
         switch (type)
         {
@@ -43,10 +39,10 @@ public static class ItemIcons
                 PaintStone(p, new Color(0.98f, 0.86f, 0.55f), new Color(0.84f, 0.66f, 0.36f), new Color(0.62f, 0.44f, 0.22f));
                 break;
             case ItemType.BasicSword:
-                PaintSword(p, new Color(0.93f, 0.96f, 1.00f), new Color(0.58f, 0.65f, 0.74f), false);
+                PaintSword(p, new Color(0.93f, 0.96f, 1.00f), new Color(0.58f, 0.65f, 0.74f));
                 break;
             case ItemType.FireSword:
-                PaintSword(p, new Color(1.00f, 0.92f, 0.55f), new Color(0.95f, 0.32f, 0.10f), true);
+                PaintSword(p, new Color(1.00f, 0.92f, 0.55f), new Color(0.95f, 0.32f, 0.10f));
                 break;
             case ItemType.WaterBucket: PaintBucket(p); break;
             case ItemType.SpecialItem: PaintGem(p); break;
@@ -109,21 +105,10 @@ public static class ItemIcons
                Painter.Solid(new Color(0f, 0f, 0f, 0.28f)));
     }
 
-    /// A sword with a gold guard and grip. The fire version adds a glow and embers.
-    private static void PaintSword(Painter p, Color bladeTop, Color bladeBottom, bool fire)
+    /// A sword with a gold guard and grip. The blade colours tell the swords apart.
+    private static void PaintSword(Painter p, Color bladeTop, Color bladeBottom)
     {
         Color outline = new Color(0.09f, 0.09f, 0.12f);
-
-        if (fire)
-        {
-            // A warm glow behind the blade.
-            Vector2 c = new Vector2(80f, 82f);
-            p.Fill(v => Painter.Circle(v, c, 46f), v =>
-            {
-                float t = Mathf.Clamp01(1f - (v - c).magnitude / 46f);
-                return new Color(1f, 0.55f, 0.12f, 0.45f * t * t);
-            });
-        }
 
         p.SetRotation(-42f, new Vector2(64f, 64f));
 
@@ -152,15 +137,6 @@ public static class ItemIcons
                    Painter.Solid(new Color(0.22f, 0.12f, 0.06f, 0.8f)));
         }
         p.Fill(pommel, Painter.Gradient(goldTop, goldBottom, 25f, 11f));
-
-        if (fire)
-        {
-            foreach (var e in new[] { new Vector2(52f, 96f), new Vector2(77f, 88f), new Vector2(54f, 116f) })
-            {
-                Vector2 ember = e;
-                p.Fill(v => Painter.Circle(v, ember, 2.6f), Painter.Solid(new Color(1f, 0.85f, 0.35f, 0.95f)));
-            }
-        }
         p.ClearRotation();
     }
 
@@ -196,16 +172,9 @@ public static class ItemIcons
         p.Fill(v => Painter.Ellipse(v, new Vector2(60f, 86f), new Vector2(20f, 4.5f)), Painter.Solid(new Color(0.65f, 0.90f, 1f, 0.85f)));
     }
 
-    /// A purple faceted gem with a glow and a sparkle (the special quest item).
+    /// A purple faceted gem (the special quest item).
     private static void PaintGem(Painter p)
     {
-        Vector2 glowCentre = new Vector2(64f, 62f);
-        p.Fill(v => Painter.Circle(v, glowCentre, 52f), v =>
-        {
-            float t = Mathf.Clamp01(1f - (v - glowCentre).magnitude / 52f);
-            return new Color(0.75f, 0.35f, 1f, 0.40f * t * t);
-        });
-
         Vector2[] outer = { new(38, 98), new(90, 98), new(112, 72), new(64, 18), new(16, 72) };
         Vector2[] table = { new(38, 98), new(90, 98), new(78, 72), new(50, 72) };
         Vector2[] left = { new(16, 72), new(38, 98), new(50, 72) };
@@ -222,10 +191,6 @@ public static class ItemIcons
         p.Fill(v => Painter.Polygon(v, left), Painter.Solid(new Color(0.70f, 0.40f, 0.94f)));
         p.Fill(v => Painter.Polygon(v, right), Painter.Solid(new Color(0.52f, 0.22f, 0.80f)));
         p.Fill(v => Painter.Polygon(v, table), Painter.Solid(new Color(0.90f, 0.70f, 1.00f)));
-
-        // A sparkle.
-        Vector2[] star = { new(98, 120), new(101, 108), new(114, 105), new(101, 102), new(98, 90), new(95, 102), new(82, 105), new(95, 108) };
-        p.Fill(v => Painter.Polygon(v, star), Painter.Solid(new Color(1f, 1f, 1f, 0.95f)));
     }
 
     /// A teal cog with a hole in the middle (the repair component).

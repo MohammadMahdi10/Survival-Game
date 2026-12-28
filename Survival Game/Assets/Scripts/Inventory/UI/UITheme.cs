@@ -4,41 +4,35 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// The one shared look for every inventory, crafting, stats and hotbar element.
-/// Colours live here so the whole UI can be re-themed from a single place, and
-/// the rounded panels, outlines and shadows are generated in code, so no image
-/// assets are needed. Sprites are cached, so each shape is only built once.
+/// The shared look for the inventory, crafting, stats and hotbar: flat grey panels,
+/// square corners, light borders and white text. The stat bars use the same red,
+/// blue and orange as the main HUD. Change a colour here and every page follows.
 public static class UITheme
 {
     // ---------- Palette ----------
-    public static readonly Color PanelFill   = new Color(0.05f, 0.085f, 0.10f, 0.93f);
-    public static readonly Color PanelBorder = new Color(0.32f, 0.50f, 0.54f, 0.45f);
-    public static readonly Color SlotFill    = new Color(0.095f, 0.145f, 0.165f, 0.95f);
-    public static readonly Color SlotHover   = new Color(0.16f, 0.24f, 0.27f, 0.98f);
-    public static readonly Color SlotBorder  = new Color(0.36f, 0.52f, 0.55f, 0.30f);
-    public static readonly Color Accent      = new Color(0.96f, 0.73f, 0.28f, 1f);   // warm amber
-    public static readonly Color TextPrimary = new Color(0.92f, 0.96f, 0.96f, 1f);
-    public static readonly Color TextMuted   = new Color(0.58f, 0.69f, 0.71f, 1f);
-    public static readonly Color HealthColour  = new Color(0.90f, 0.35f, 0.40f, 1f);
-    public static readonly Color StaminaColour = new Color(0.96f, 0.80f, 0.32f, 1f);
-    public static readonly Color HungerColour  = new Color(0.92f, 0.55f, 0.24f, 1f);
+    public static readonly Color PanelFill   = new Color(0.30f, 0.30f, 0.30f, 0.97f);
+    public static readonly Color PanelBorder = new Color(0.80f, 0.80f, 0.80f, 1f);
+    public static readonly Color SlotFill    = new Color(0.43f, 0.43f, 0.43f, 0.97f);
+    public static readonly Color SlotHover   = new Color(0.58f, 0.58f, 0.58f, 1f);
+    public static readonly Color SlotBorder  = new Color(0.68f, 0.68f, 0.68f, 1f);
+    public static readonly Color DarkFill    = new Color(0.13f, 0.13f, 0.13f, 0.98f);   // empty bars, item details
+    public static readonly Color TextPrimary = Color.white;
+    public static readonly Color TextMuted   = new Color(0.88f, 0.88f, 0.88f, 1f);
+    public static readonly Color TextDark    = new Color(0.10f, 0.10f, 0.10f, 1f);      // on the open tab
+    public static readonly Color HealthColour  = new Color(0.94f, 0.27f, 0.27f, 1f);
+    public static readonly Color StaminaColour = new Color(0.30f, 0.60f, 1.00f, 1f);
+    public static readonly Color HungerColour  = new Color(1.00f, 0.62f, 0.20f, 1f);
+
+    public const int PanelBorderWidth = 3;
+    public const int SlotBorderWidth = 2;
+
+    /// Space between a panel's edge and what is on it.
+    public const float Padding = 28f;
 
     // ---------- Sprites ----------
-    private static readonly Dictionary<int, Sprite> filled = new();
-    private static readonly Dictionary<int, Sprite> outlines = new();
-    private static readonly Dictionary<int, Sprite> shadows = new();
+    private static readonly Dictionary<int, Sprite> frames = new();
+    private static Sprite triangle;
     private static Sprite softCircle;
-    private static Sprite circle;
-    private static Sprite white;
-
-    /// Signed distance to a rounded rectangle (negative inside).
-    private static float RoundedDistance(float x, float y, float w, float h, float r)
-    {
-        float qx = Mathf.Abs(x - w * 0.5f) - (w * 0.5f - r);
-        float qy = Mathf.Abs(y - h * 0.5f) - (h * 0.5f - r);
-        float ox = Mathf.Max(qx, 0f), oy = Mathf.Max(qy, 0f);
-        return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - r;
-    }
 
     /// Makes a white sprite from a function that gives each pixel's alpha, with a 9-slice border.
     private static Sprite BuildSprite(int w, int h, int border, Func<float, float, float> alphaAt)
@@ -64,60 +58,28 @@ public static class UITheme
                              SpriteMeshType.FullRect, b);
     }
 
-    /// A white rounded rectangle, meant to be used as a 9-sliced Image.
-    public static Sprite Rounded(int radius)
+    /// A square outline of the given thickness in pixels.
+    public static Sprite Frame(int thickness)
     {
-        if (filled.TryGetValue(radius, out var cached) && cached != null) return cached;
-        int size = radius * 2 + 4;
-        var s = BuildSprite(size, size, radius + 1,
-            (x, y) => 0.5f - RoundedDistance(x, y, size, size, radius));
-        filled[radius] = s;
+        if (frames.TryGetValue(thickness, out var cached) && cached != null) return cached;
+        int size = thickness * 2 + 6;
+        var s = BuildSprite(size, size, thickness + 1, (x, y) =>
+            Mathf.Min(Mathf.Min(x, size - x), Mathf.Min(y, size - y)) < thickness ? 1f : 0f);
+        frames[thickness] = s;
         return s;
     }
 
-    /// Just the border of a rounded rectangle.
-    public static Sprite RoundedOutline(int radius, int thickness)
+    /// A solid triangle pointing right, used between the crafting grid and its result.
+    public static Sprite Triangle()
     {
-        int key = radius * 100 + thickness;
-        if (outlines.TryGetValue(key, out var cached) && cached != null) return cached;
-        int size = radius * 2 + 4;
-        var s = BuildSprite(size, size, radius + 1, (x, y) =>
-        {
-            float d = RoundedDistance(x, y, size, size, radius);
-            return Mathf.Clamp01(0.5f - d) * Mathf.Clamp01(d + thickness + 0.5f);
-        });
-        outlines[key] = s;
-        return s;
-    }
-
-    /// A soft drop shadow. Draw it larger than the panel by `blur` pixels on every side.
-    public static Sprite Shadow(int radius, int blur)
-    {
-        int key = radius * 1000 + blur;
-        if (shadows.TryGetValue(key, out var cached) && cached != null) return cached;
-        int size = (radius + blur) * 2 + 4;
-        int inner = size - blur * 2;
-        var s = BuildSprite(size, size, radius + blur + 1, (x, y) =>
-        {
-            float d = RoundedDistance(x - blur, y - blur, inner, inner, radius);
-            float t = Mathf.Clamp01((d + blur * 0.15f) / blur);
-            return (1f - t * t * (3f - 2f * t)) * 0.85f;
-        });
-        shadows[key] = s;
-        return s;
-    }
-
-    /// A smooth white circle.
-    public static Sprite Circle()
-    {
-        if (circle != null) return circle;
+        if (triangle != null) return triangle;
         const int size = 64;
-        circle = BuildSprite(size, size, 0, (x, y) =>
-            0.5f - (new Vector2(x - size * 0.5f, y - size * 0.5f).magnitude - (size * 0.5f - 1f)));
-        return circle;
+        triangle = BuildSprite(size, size, 0, (x, y) =>
+            (size - x) * 0.5f - Mathf.Abs(y - size * 0.5f) + 0.5f);
+        return triangle;
     }
 
-    /// A circle that fades smoothly to nothing, for glows and ground shadows.
+    /// A circle that fades smoothly to nothing, for the glow and shadow of items on the ground.
     public static Sprite SoftCircle()
     {
         if (softCircle != null) return softCircle;
@@ -131,27 +93,28 @@ public static class UITheme
         return softCircle;
     }
 
-    /// A plain white square, tinted by the Image colour (used for lines).
-    public static Sprite White()
-    {
-        if (white != null) return white;
-        white = BuildSprite(4, 4, 0, (x, y) => 1f);
-        return white;
-    }
-
     // ---------- Element helpers ----------
 
-    /// Creates a child Image with the given sprite and colour. It ignores clicks unless raycast is true.
-    public static Image MakeImage(Transform parent, string name, Sprite sprite, Color color, bool raycast = false)
+    /// Creates a child Image that ignores clicks. With no sprite it is a flat rectangle.
+    public static Image MakeImage(Transform parent, string name, Sprite sprite, Color color)
     {
         var go = new GameObject(name, typeof(RectTransform), typeof(Image));
         go.transform.SetParent(parent, false);
         var image = go.GetComponent<Image>();
         image.sprite = sprite;
         image.color = color;
-        image.raycastTarget = raycast;
+        image.raycastTarget = false;
         if (sprite != null && sprite.border != Vector4.zero) image.type = Image.Type.Sliced;
         return image;
+    }
+
+    /// Outlines a rect just inside its edges. Layout groups on the parent leave it alone.
+    public static Image AddBorder(Transform parent, int thickness, Color color)
+    {
+        var border = MakeImage(parent, "Border", Frame(thickness), color);
+        Stretch(border.rectTransform);
+        border.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        return border;
     }
 
     /// Creates a child TextMeshPro label that ignores clicks and does not wrap.
@@ -188,49 +151,17 @@ public static class UITheme
         rt.sizeDelta = size;
     }
 
-    /// A rounded glass panel with a soft shadow and a thin border. Returns the panel
-    /// rect; its children are drawn on top of it. Put the content you want on the card
-    /// inside the returned rect.
-    public static RectTransform MakeCard(Transform parent, string name, float width, float height,
-                                         string title = null, int radius = 22)
+    /// A flat panel with a border. Put the content inside the returned rect.
+    public static RectTransform MakePanel(Transform parent, string name, float width, float height)
     {
-        var root = new GameObject(name, typeof(RectTransform));
-        root.transform.SetParent(parent, false);
-        var rt = (RectTransform)root.transform;
-        rt.sizeDelta = new Vector2(width, height);
-
-        const int blur = 26;
-        var shadow = MakeImage(rt, "Shadow", Shadow(radius, blur), new Color(0f, 0f, 0f, 0.55f));
-        var sr = shadow.rectTransform;
-        sr.anchorMin = Vector2.zero; sr.anchorMax = Vector2.one;
-        sr.offsetMin = new Vector2(-blur, -blur - 8); sr.offsetMax = new Vector2(blur, blur - 8);
-
-        var fill = MakeImage(rt, "Fill", Rounded(radius), PanelFill);
-        Stretch(fill.rectTransform);
-        var border = MakeImage(rt, "Border", RoundedOutline(radius, 2), PanelBorder);
-        Stretch(border.rectTransform);
-
-        // A faint highlight along the top edge gives the glass a little depth.
-        var sheen = MakeImage(rt, "Sheen", Rounded(radius), new Color(1f, 1f, 1f, 0.025f));
-        sheen.rectTransform.anchorMin = new Vector2(0f, 0.55f);
-        sheen.rectTransform.anchorMax = Vector2.one;
-        sheen.rectTransform.offsetMin = new Vector2(3, 0);
-        sheen.rectTransform.offsetMax = new Vector2(-3, -3);
-
-        if (!string.IsNullOrEmpty(title))
-        {
-            var t = MakeText(rt, "Title", 22, TextMuted, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-            t.text = title.ToUpperInvariant();
-            t.characterSpacing = 6f;
-            Anchor(t.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(30f, -28f),
-                   new Vector2(500f, 34f));
-        }
+        var rt = MakeImage(parent, name, null, PanelFill).rectTransform;
+        Anchor(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(width, height));
+        AddBorder(rt, PanelBorderWidth, PanelBorder);
         return rt;
     }
 }
 
-/// A critically-damped-ish spring used for all UI motion. It overshoots a touch and
-/// settles, which reads as "bouncy and smooth" instead of the stiff look of a lerp.
+/// A damped spring, used by the held item, item drops and breakable trees and rocks.
 [Serializable]
 public struct Spring
 {
@@ -267,7 +198,7 @@ public struct Spring
     public void Kick(float impulse) => velocity += impulse;
 }
 
-/// Easing curves for the timed (non-spring) animations.
+/// Easing curves for the timed animations of the held item, item drops and resources.
 public static class Ease
 {
     /// Starts fast and slows to a stop.

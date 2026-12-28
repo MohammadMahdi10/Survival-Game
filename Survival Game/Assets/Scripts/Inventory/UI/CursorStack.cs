@@ -21,8 +21,6 @@ public class CursorStack : MonoBehaviour
 
     private RectTransform ghostRect;
     private InventorySlotUI ghostSlot;
-    private Spring tilt = new Spring(0f);
-    private Vector2 lastScreen;
     private readonly List<RectTransform> safeAreas = new();
     private readonly List<RaycastResult> hits = new();
     private bool quitting;
@@ -56,7 +54,7 @@ public class CursorStack : MonoBehaviour
         SetHeld(ItemStack.Empty);
     }
 
-    /// Moves the carried stack with the mouse and tilts it. Clicking outside the menu throws it away.
+    /// Moves the carried stack with the mouse. Clicking outside the menu throws it away.
     private void Update()
     {
         if (Held.IsEmpty) return;
@@ -65,13 +63,6 @@ public class CursorStack : MonoBehaviour
 
         Vector2 screen = mouse.position.ReadValue();
         MoveGhost(screen);
-
-        // The carried stack leans into the direction the mouse is moving.
-        float dt = Time.unscaledDeltaTime;
-        float lean = Mathf.Clamp(-(screen.x - lastScreen.x) * 0.45f, -16f, 16f);
-        lastScreen = screen;
-        tilt.Step(lean, dt, 14f, 0.6f);
-        ghostRect.localRotation = Quaternion.Euler(0f, 0f, tilt.value);
 
         // Pressing on empty space (not a slot or button) throws items away.
         // Left drops the whole stack, right drops a single item.
@@ -135,9 +126,9 @@ public class CursorStack : MonoBehaviour
         ghostRect = (RectTransform)go.transform;
         ghostRect.anchorMin = ghostRect.anchorMax = ghostRect.pivot = new Vector2(0.5f, 0.5f);
         ghostRect.sizeDelta = new Vector2(slotSize, slotSize);
-        ghostRect.localScale = Vector3.one * 1.1f; // slightly larger, so it reads as lifted
 
         ghostSlot = InventorySlotUI.Create(ghostRect, slotSize, -1, false);
+        ghostSlot.HideBackground(); // only the item follows the mouse, not a whole slot
         ((RectTransform)ghostSlot.transform).anchoredPosition = Vector2.zero;
     }
 

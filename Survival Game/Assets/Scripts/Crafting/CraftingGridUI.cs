@@ -1,14 +1,12 @@
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 /// Draws the crafting grid and output slot, and the preview text. Players
 /// have to discover recipes by experimenting, so the preview shows what a
 /// combination makes and its stats before they commit to crafting.
 ///
-/// The grid sits on its own glass card (beside the backpack on the Inventory page), with an arrow
-/// pointing at a larger output slot. The output slot pulses gold while a valid,
-/// discovered recipe is in the grid.
+/// MenuTabs places this panel beside the backpack on the Inventory page. The result
+/// slot stays empty until a valid, discovered recipe is in the grid.
 public class CraftingGridUI : MonoBehaviour
 {
     [SerializeField] private CraftingGrid grid;
@@ -18,28 +16,25 @@ public class CraftingGridUI : MonoBehaviour
     [SerializeField] private TMP_Text previewText;
     [SerializeField] private float slotSize = 90f;
     [SerializeField] private float spacing = 8f;
-    [SerializeField] private float outputGap = 120f;
+
+    private const float OutputGap = 72f;   // room for the arrow between the grid and the result
+    private const float PreviewHeight = 100f;
 
     private InventorySlotUI[] gridSlots;
     private InventorySlotUI outputSlot;
-    private Image[] arrowParts;
     private bool quitting;
 
-    /// Builds the crafting card and its slots in code, so no scene setup is needed.
+    /// Builds the crafting panel and its slots in code, so no scene setup is needed.
     private void Awake() => Build();
 
     /// Remembers the game is closing, so OnDisable does not try to hand items back mid-shutdown.
     private void OnApplicationQuit() => quitting = true;
 
-    /// Listens for grid changes, redraws, and plays the slot pop-in each time the page opens.
+    /// Listens for grid changes and redraws each time the page opens.
     private void OnEnable()
     {
         grid.Changed += Refresh;
         Refresh();
-
-        for (int i = 0; i < gridSlots.Length; i++)
-            gridSlots[i].PlayIntro(0.025f * ((i % CraftingGrid.Size) + (i / CraftingGrid.Size)));
-        outputSlot.PlayIntro(0.18f);
     }
 
     /// Items left in the grid when the page closes go back to the inventory,
@@ -54,30 +49,26 @@ public class CraftingGridUI : MonoBehaviour
                 cursorStack.DropItems(stack.type, stack.count);
     }
 
-    /// Creates the card, the slot grid, the arrow and the output slot, and wires up their clicks.
+    /// Creates the panel, the slot grid, the arrow and the output slot, and wires up their clicks.
     /// Right-click inspects an item; left-click moves it; clicking the output crafts.
     private void Build()
     {
         float step = slotSize + spacing;
         int size = CraftingGrid.Size;
         float gridSize = size * step - spacing;
-        float outputSize = slotSize * 1.25f;
-        float contentW = gridSize + outputGap + outputSize;
-        float contentH = gridSize;
+        float contentW = gridSize + OutputGap + slotSize;
 
-        const float padSide = 36f, padTop = 64f, padBottom = 76f;
-        var card = UITheme.MakeCard(transform, "CraftingCard", contentW + padSide * 2f,
-                                    contentH + padTop + padBottom, "Crafting");
-        UITheme.Anchor(card, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                       new Vector2(0f, -18f), card.sizeDelta);
+        // MenuTabs stretches this panel to the backpack's height, so everything is placed from the top.
+        var card = UITheme.MakePanel(transform, "CraftingCard", contentW + UITheme.Padding * 2f,
+                                     gridSize + PreviewHeight + UITheme.Padding * 2f);
         card.SetAsFirstSibling();
         cursorStack.AddSafeArea(card);
 
         var areaGo = new GameObject("CraftingArea", typeof(RectTransform));
         areaGo.transform.SetParent(card, false);
         var area = (RectTransform)areaGo.transform;
-        UITheme.Anchor(area, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                       new Vector2(0f, (padBottom - padTop) * 0.5f), new Vector2(contentW, contentH));
+        UITheme.Anchor(area, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                       new Vector2(UITheme.Padding, -UITheme.Padding), new Vector2(contentW, gridSize));
 
         gridSlots = new InventorySlotUI[size * size];
         for (int i = 0; i < gridSlots.Length; i++)
@@ -98,10 +89,12 @@ public class CraftingGridUI : MonoBehaviour
             gridSlots[i] = slot;
         }
 
-        BuildArrow(area, gridSize + outputGap * 0.5f, -contentH * 0.5f);
+        var arrow = UITheme.MakeImage(area, "Arrow", UITheme.Triangle(), UITheme.TextPrimary);
+        UITheme.Anchor(arrow.rectTransform, new Vector2(0f, 1f), new Vector2(0.5f, 0.5f),
+                       new Vector2(gridSize + OutputGap * 0.5f, -gridSize * 0.5f), new Vector2(28f, 28f));
 
-        // The output sits level with the middle row, and is a little larger. Clicking it crafts.
-        outputSlot = InventorySlotUI.Create(area, outputSize, -2, true);
+        // The output sits level with the middle row. Clicking it crafts.
+        outputSlot = InventorySlotUI.Create(area, slotSize, -2, true);
         outputSlot.OnClick = (_, right) =>
         {
             if (right && cursorStack.Held.IsEmpty)
@@ -110,73 +103,37 @@ public class CraftingGridUI : MonoBehaviour
                 return;
             }
 
-            ItemStack before = cursorStack.Held;
-            ItemStack after = grid.TakeOutput(before);
-            cursorStack.SetHeld(after);
-            if (after.count != before.count || after.type != before.type) outputSlot.Punch();
+            cursorStack.SetHeld(grid.TakeOutput(cursorStack.Held));
         };
         ((RectTransform)outputSlot.transform).anchoredPosition =
-            new Vector2(gridSize + outputGap, -(contentH - outputSize) * 0.5f);
+            new Vector2(gridSize + OutputGap, -(gridSize - slotSize) * 0.5f);
 
-        StylePreview(card, contentW, padBottom);
+        StylePreview(area, contentW, gridSize);
     }
 
-    /// A simple right-pointing arrow made of rounded bars.
-    private void BuildArrow(RectTransform parent, float centreX, float centreY)
-    {
-        Sprite bar = UITheme.Rounded(4);
-        Color colour = new Color(UITheme.TextMuted.r, UITheme.TextMuted.g, UITheme.TextMuted.b, 0.55f);
-
-        var shaft = UITheme.MakeImage(parent, "ArrowShaft", bar, colour);
-        UITheme.Anchor(shaft.rectTransform, new Vector2(0f, 1f), new Vector2(0.5f, 0.5f),
-                       new Vector2(centreX - 6f, centreY), new Vector2(48f, 9f));
-
-        var upper = UITheme.MakeImage(parent, "ArrowUpper", bar, colour);
-        UITheme.Anchor(upper.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 0.5f),
-                       new Vector2(centreX + 20f, centreY), new Vector2(24f, 9f));
-        upper.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -40f);
-
-        var lower = UITheme.MakeImage(parent, "ArrowLower", bar, colour);
-        UITheme.Anchor(lower.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 0.5f),
-                       new Vector2(centreX + 20f, centreY), new Vector2(24f, 9f));
-        lower.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 40f);
-
-        arrowParts = new[] { shaft, upper, lower };
-    }
-
-    /// The preview moves into the card's footer.
-    private void StylePreview(RectTransform card, float width, float padBottom)
+    /// Moves the preview under the grid, in line with its left edge.
+    private void StylePreview(RectTransform area, float width, float gridSize)
     {
         if (previewText == null) return;
 
-        previewText.rectTransform.SetParent(card, false);
-        UITheme.Anchor(previewText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f),
-                       new Vector2(0f, padBottom * 0.5f), new Vector2(width + 40f, 48f));
-        previewText.alignment = TextAlignmentOptions.Center;
+        previewText.rectTransform.SetParent(area, false);
+        UITheme.Anchor(previewText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                       new Vector2(0f, -gridSize - 24f), new Vector2(width, PreviewHeight - 24f));
+        previewText.alignment = TextAlignmentOptions.TopLeft;
         previewText.fontStyle = FontStyles.Normal;
-        previewText.enableAutoSizing = true;
-        previewText.fontSizeMin = 16f;
-        previewText.fontSizeMax = 26f;
-        previewText.enableWordWrapping = false;
+        previewText.fontSize = 24f;
+        previewText.enableAutoSizing = false;
+        previewText.enableWordWrapping = true;
         previewText.richText = true;
     }
 
-    /// Redraws every slot, the arrow colour and the preview from the crafting grid.
+    /// Redraws every slot and the preview from the crafting grid.
     private void Refresh()
     {
         for (int i = 0; i < gridSlots.Length; i++)
             gridSlots[i].SetStack(grid.GetSlot(i));
 
         outputSlot.SetStack(grid.Output);
-        bool ready = !grid.Output.IsEmpty;
-        outputSlot.SetHighlight(ready);
-
-        if (arrowParts != null)
-        {
-            Color c = ready ? UITheme.Accent : new Color(UITheme.TextMuted.r, UITheme.TextMuted.g, UITheme.TextMuted.b, 0.55f);
-            foreach (var part in arrowParts) part.color = c;
-        }
-
         UpdatePreview();
     }
 
@@ -197,8 +154,7 @@ public class CraftingGridUI : MonoBehaviour
         else
         {
             previewText.color = UITheme.TextPrimary;
-            previewText.text = "<color=#" + ColorUtility.ToHtmlStringRGB(UITheme.Accent) + ">" +
-                               ItemInfo.GetName(match.result) + "</color>" + StatsLine(match.result);
+            previewText.text = "<b>" + ItemInfo.GetName(match.result) + "</b>" + StatsLine(match.result);
         }
     }
 
@@ -210,7 +166,7 @@ public class CraftingGridUI : MonoBehaviour
         WeaponData data = weaponStats.GetStats(item);
         if (data == null) return "";
 
-        return "   |   Damage " + data.damageMultiplier + "   |   " + data.damageType +
-               "   |   Range " + data.damageRange;
+        return "\nDamage " + data.damageMultiplier + ", range " + data.damageRange +
+               ", " + data.damageType.ToString().ToLowerInvariant();
     }
 }
