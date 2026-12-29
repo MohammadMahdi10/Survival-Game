@@ -1,0 +1,93 @@
+{
+ "pig": {
+  "kind": "quad",
+  "tris": 870,
+  "verts": 477,
+  "bones": 22,
+  "materials": 7,
+  "height": 0.695,
+  "length": 1.444,
+  "walk_speed": 0.59,
+  "run_speed": 1.83,
+  "anims": [
+   {
+    "name": "Idle",
+    "frames": 90,
+    "loop": true
+   },
+   {
+    "name": "Walk",
+    "frames": 28,
+    "loop": true
+   },
+   {
+    "name": "Run",
+    "frames": 16,
+    "loop": true
+   },
+   {
+    "name": "Eat",
+    "frames": 60,
+    "loop": true
+   },
+   {
+    "name": "Lie",
+    "frames": 60,
+    "loop": true
+   },
+   {
+    "name": "Death",
+    "frames": 45,
+    "loop": false
+   }
+  ]
+ },
+ "chicken": {
+  "kind": "bird",
+  "tris": 836,
+  "verts": 468,
+  "bones": 13,
+  "materials": 5,
+  "height": 0.556,
+  "length": 0.437,
+  "walk_speed": 0.71,
+  "run_speed": 2.04,
+  "anims": [
+   {
+    "name": "Idle",
+    "frames": 90,
+    "loop": true
+   },
+   {
+    "name": "Walk",
+    "frames": 20,
+    "loop": true
+   },
+   {
+    "name": "Run",
+    "frames": 12,
+    "loop": true
+   },
+   {
+    "name": "Eat",
+    "frames": 60,
+    "loop": true
+   },
+   {
+    "name": "Lie",
+    "frames": 60,
+    "loop": true
+   },
+   {
+    "name": "Death",
+    "frames": 45,
+    "loop": false
+   },
+   {
+    "name": "Flap",
+    "frames": 24,
+    "loop": true
+   }
+  ]
+ }
+}

@@ -118,7 +118,7 @@ public class EnemyHealth : MonoBehaviour
         bool inRange = playerTransform == null ||
             (playerTransform.position - transform.position).sqrMagnitude <= healthBarShowDistance * healthBarShowDistance;
 
-        barCanvas.enabled = isDamaged && inRange;
+        barCanvas.enabled = isDamaged && inRange && currentHealth > 0f;
     }
 
     void UpdateHealthUI()
@@ -214,6 +214,10 @@ public class EnemyHealth : MonoBehaviour
         else if (TryGetComponent(out SwampEnemyAI swampEnemy))
         {
             swampEnemy.PlayDeath();
+        }
+        else if (TryGetComponent(out AnimalAI animal))
+        {
+            animal.PlayDeath();
         }
         else
         {
