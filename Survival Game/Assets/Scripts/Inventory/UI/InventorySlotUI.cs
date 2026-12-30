@@ -61,7 +61,7 @@ public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnte
         slot.countText.outlineColor = Color.black;
 
         slot.hotkeyText = MakeText(go.transform, "Hotkey", 4f, TextAlignmentOptions.TopLeft);
-        slot.hotkeyText.fontSize = size * 0.2f;
+        slot.hotkeyText.fontSize = size * 0.35f;
 
         slot.SetStack(ItemStack.Empty);
         slot.RefreshBackground();
