@@ -16,9 +16,6 @@ public class DayNightManager : MonoBehaviour
     public float currentTimeOfDay = 8f;
     public int currentDay = 1;
 
-    [Header("Hardcore Mode")]
-    public bool hardcoreMode = false;
-
     [Header("Sun Light Reference")]
     public Light directionalSun;
 
@@ -31,6 +28,9 @@ public class DayNightManager : MonoBehaviour
     public Color nightSkyColor = new Color(0.05f, 0.05f, 0.15f);
     public Color dayEquatorColor = new Color(0.7f, 0.8f, 0.9f);
     public Color nightEquatorColor = new Color(0.1f, 0.1f, 0.2f);
+
+    public float dayOfFail = 10f;
+    public bool gameFailed = false;
 
     /// Sets the ambient lighting mode when the game starts.
     /// Allows the environment to use separate sky, equator, and ground lighting.
@@ -49,6 +49,11 @@ public class DayNightManager : MonoBehaviour
         if (currentTimeOfDay >= 24f) {
             currentTimeOfDay -= 24f;
             currentDay++;
+        }
+
+        if (currentDay >= dayOfFail)
+        {
+            gameFailed = true;
         }
 
         UpdateLightingAndSky();
