@@ -48,6 +48,25 @@ public class PlainsMeadow : MonoBehaviour
         if (terrain == null || terrain.terrainData == null)
             return null;
 
+        Vector2 patchCentre = origin + Vector2.one * (size * 0.5f);
+
+        bool isSnowPatch =
+            biome.GetSnowBiomeWeight(
+                patchCentre.x,
+                patchCentre.y
+            ) > 0.5f;
+
+        if (isSnowPatch)
+        {
+            ProceduralEnvironmentSpawner spawner =
+                biome.EnvironmentSpawner;
+
+            if (spawner == null)
+                return null;
+
+            options = spawner.GetSnowGrassSettings(options);
+        }
+
         bool hasGrass = HasAssets(options.grassPrefabs);
         bool hasFlowers = HasAssets(options.flowerPrefabs);
 
@@ -136,14 +155,58 @@ public class PlainsMeadow : MonoBehaviour
             biome.GetBiomeBlend(
                 point.x,
                 point.y,
-                out _,
+                out float snow,
                 out float plains,
                 out _,
                 out _
             );
 
-            if (plains < 0.88f)
+            if (isSnowPatch)
+            {
+                if (snow < 0.88f)
+                    return false;
+
+                float elevation =
+                    data.GetInterpolatedHeight(u, v);
+
+                if (elevation > 280f)
+                    return false;
+
+                if (data.GetSteepness(u, v) > 20f)
+                    return false;
+
+                float grassNoise = Mathf.PerlinNoise(
+                    point.x * 0.022f + biome.seed * 0.137f,
+                    point.y * 0.022f + biome.seed * 0.217f
+                );
+
+                if (grassNoise < 0.48f)
+                    return false;
+
+                if (data.alphamapLayers >= 8)
+                {
+                    int ax = Mathf.RoundToInt(
+                        u * (data.alphamapWidth - 1)
+                    );
+
+                    int az = Mathf.RoundToInt(
+                        v * (data.alphamapHeight - 1)
+                    );
+
+                    float[,,] weights =
+                        data.GetAlphamaps(ax, az, 1, 1);
+
+                    if (weights[0, 0, 6] > 0.2f ||
+                        weights[0, 0, 7] > 0.35f)
+                    {
+                        return false;
+                    }
+                }
+            }
+            else if (plains < 0.88f)
+            {
                 return false;
+            }
 
             if (allowed != null && !allowed(point))
                 return false;

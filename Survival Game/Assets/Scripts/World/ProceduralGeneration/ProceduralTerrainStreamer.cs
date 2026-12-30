@@ -41,6 +41,11 @@ public class ProceduralTerrainStreamer : MonoBehaviour
 
     public bool TryGetPlayableChunk(Vector2Int key, out Terrain tile)
     {
+        if (!InsideCircle(key))
+        {
+            tile = null;
+            return false;
+        }
         return chunks.TryGetValue(key, out tile);
     }
 
@@ -80,11 +85,9 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             return;
         }
 
-        if (generator.snowLayer == null || generator.plainsLayer == null
-            || generator.desertLayer == null || generator.swampLayer == null
-            || generator.rockLayer == null || generator.mudLayer == null)
+        if (!generator.LayersReady)
         {
-            Debug.LogError("World startup: assign the six biome terrain layers.", this);
+            Debug.LogError("Assign all eight terrain layers before starting the world.", this);
             return;
         }
 
@@ -102,7 +105,6 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             int chosen = generator.RandomSeedOnPlay ? selection.Next(1, 65536) : configuredSeed;
             if (!generator.PreparePlaySeed(chosen))
             {
-                Debug.LogError("World startup: check the four source terrains and their Terrain Data.", this);
                 return;
             }
 
@@ -299,6 +301,48 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         return x * x + z * z <= playableRadius * playableRadius;
     }
 
+    private readonly Dictionary<Vector2Int, bool> sharedOuterTiles = new Dictionary<Vector2Int, bool>();
+
+    private bool UsesSharedTerrain(Vector2Int key)
+    {
+        if (InsideCircle(key)) return true;
+        if (sharedOuterTiles.TryGetValue(key, out bool shared)) return shared;
+        Vector2 origin = centre + new Vector2(key.x, key.y) * ChunkSize;
+        shared = ContainsLayeredBiome(origin, HeightResolution) || ContainsLayeredBiome(origin, TextureResolution);
+        sharedOuterTiles.Add(key, shared);
+        return shared;
+    }
+
+    private bool ContainsLayeredBiome(Vector2 origin, int resolution)
+    {
+        float last = resolution - 1;
+        for (int z = 0; z < resolution; z++)
+        {
+            float wz = origin.y + z / last * ChunkSize;
+            for (int x = 0; x < resolution; x++)
+            {
+                float wx = origin.x + x / last * ChunkSize;
+
+                if (generator.UsesLayeredGround(wx, wz, true))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private int SharedNeighbours(Vector2Int key)
+    {
+        int mask = 0;
+        for (int i = 0; i < 9; i++)
+        {
+            if (i != 4 && UsesSharedTerrain(key + new Vector2Int(i % 3 - 1, i / 3 - 1)))
+                mask |= 1 << i;
+        }
+        return mask;
+    }
+
     public bool HasGroundForArea(float x, float z, float size)
     {
         float farX = x + size - 0.01f;
@@ -335,7 +379,10 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         data.size = new Vector3(ChunkSize, source.terrainData.size.y, ChunkSize);
 
         GameObject obj = Terrain.CreateTerrainGameObject(data);
-        obj.name = $"Chunk_{key.x}_{key.y}";
+        bool sceneryOnly = !InsideCircle(key);
+        obj.name = sceneryOnly ? $"OuterTerrain_{key.x}_{key.y}" : $"Chunk_{key.x}_{key.y}";
+        if (sceneryOnly && obj.TryGetComponent<TerrainCollider>(out var groundCollider))
+            groundCollider.enabled = false;
         obj.layer = source.gameObject.layer;
         obj.transform.SetParent(chunkRoot, true);
         obj.transform.position = new Vector3(
@@ -346,32 +393,38 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         Terrain tile = obj.GetComponent<Terrain>();
         tile.allowAutoConnect = false;
         tile.materialTemplate = source.materialTemplate;
+        tile.basemapDistance = Mathf.Max(tile.basemapDistance, maximumFogDistance);
         generator.FillTerrainTile(tile);
 
-        if (generator.SwampTreePlanned && key == swampTreeKey)
+        if (!sceneryOnly && generator.SwampTreePlanned && key == swampTreeKey)
         {
             tile.Flush();
             generator.SpawnSwampTree(tile);
         }
 
-        if (generator.VillagePlanned && key == villageKey)
+        if (!sceneryOnly && generator.VillagePlanned && key == villageKey)
         {
             tile.Flush();
             generator.SpawnDesertVillage(tile);
         }
 
-        generator.Water.PopulateTile(tile, centre, playableRadius);
+        generator.Water.PopulateTile(tile, centre, sceneryOnly ? float.PositiveInfinity : playableRadius);
 
-        if (key == caveKey)
+        if (!sceneryOnly && key == caveKey)
         {
             generator.SnowCave.ShowStreamedEntrance(tile);
         }
 
         if (treeSpawner != null)
         {
-            treeSpawner.SpawnEnvironmentForTile(tile, key, centre);
+            treeSpawner.SpawnEnvironmentForTile(tile, key, centre, sceneryOnly);
         }
 
+        if (sceneryOnly)
+        {
+            foreach (Collider obstacle in obj.GetComponentsInChildren<Collider>(true))
+                obstacle.enabled = false;
+        }
         chunks.Add(key, tile);
         RefreshNeighbours(key);
         return tile;
@@ -439,7 +492,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             for (int x = -ViewRadius; x <= ViewRadius; x++)
             {
                 Vector2Int key = focus + new Vector2Int(x, z);
-                if (chunks.ContainsKey(key) || !InsideCircle(key))
+                if (chunks.ContainsKey(key) || scenery.ContainsKey(key))
                 {
                     continue;
                 }
@@ -447,7 +500,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
                 float dx = centre.x + (key.x + 0.5f) * ChunkSize - player.position.x;
                 float dz = centre.y + (key.y + 0.5f) * ChunkSize - player.position.z;
                 float distance = dx * dx + dz * dz;
-                if (distance < bestDistance)
+                if (distance < bestDistance && UsesSharedTerrain(key))
                 {
                     bestDistance = distance;
                     next = key;
@@ -496,7 +549,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
             for (int x = -ViewRadius; x <= ViewRadius; x++)
             {
                 Vector2Int key = focus + new Vector2Int(x, z);
-                if (InsideCircle(key) || decorated.Contains(key))
+                if (InsideCircle(key) || chunks.ContainsKey(key) || decorated.Contains(key))
                 {
                     continue;
                 }
@@ -522,7 +575,7 @@ public class ProceduralTerrainStreamer : MonoBehaviour
         if (!scenery.TryGetValue(nearest, out GameObject existing))
         {
             Vector2 origin = centre + new Vector2(nearest.x, nearest.y) * ChunkSize;
-            existing = generator.Distant.LoadScenery(chunkRoot, origin, ChunkSize);
+            existing = generator.Distant.LoadScenery(chunkRoot, origin, ChunkSize, SharedNeighbours(nearest));
             existing.name = $"Scenery_{nearest.x}_{nearest.y}";
             scenery.Add(nearest, existing);
         }

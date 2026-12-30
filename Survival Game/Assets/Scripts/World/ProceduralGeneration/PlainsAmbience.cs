@@ -64,8 +64,18 @@ public sealed class PlainsAmbience : MonoBehaviour
         [Range(275f, 950f)]
         public float hazeEnd = 580f;
 
+        [Header("Desert Sky and Fog")]
+        public Color desertDayHaze = new Color(0.92f, 0.715f, 0.55f);
+        public Color desertNightHaze = new Color(0.115f, 0.085f, 0.085f);
 
-   
+        [Range(30f, 250f)]
+        public float desertFogStart = 100f;
+
+        [Range(275f, 950f)]
+        public float desertFogEnd = 580f;
+
+
+
         [Header("Vegetation Appearance")]
 
         [Range(0.1f, 2f)]
@@ -113,13 +123,13 @@ public sealed class PlainsAmbience : MonoBehaviour
 
     Settings settings;
     ProceduralBiomeGenerator biome;
-    System.Func<Vector2,bool> allowed;
+    System.Func<Vector2, bool> allowed;
     Material contact;
     Shader canopy;
-    readonly Dictionary<Material,Material> windMaterials = new Dictionary<Material,Material>();
+    readonly Dictionary<Material, Material> windMaterials = new Dictionary<Material, Material>();
     readonly List<Terrain> tiles = new List<Terrain>();
     readonly List<TreeRoot> roots = new List<TreeRoot>();
-    readonly Dictionary<Vector2Int,Patch> patches = new Dictionary<Vector2Int,Patch>();
+    readonly Dictionary<Vector2Int, Patch> patches = new Dictionary<Vector2Int, Patch>();
     readonly List<Vector2Int> expired = new List<Vector2Int>();
     private MaterialPropertyBlock props;
 
@@ -131,6 +141,10 @@ public sealed class PlainsAmbience : MonoBehaviour
     Camera main, modified;
     bool running;
     float blend, lastWind = -1;
+    private float snowBlend;
+    private SwampAmbience swampAmbience;
+    private SnowAmbience snowAmbience;
+    private DesertAmbience desertAmbience;
     float nextCheck;
     Vector2 lastEye;
     float builtGrass, builtFlowers;
@@ -144,7 +158,10 @@ public sealed class PlainsAmbience : MonoBehaviour
     bool prevFog;
     FogMode prevMode;
     Color prevColour;
-    float prevStart,prevEnd;
+    Color savedBackground;
+    CameraClearFlags savedClearFlags;
+    bool appliedBiomeSky;
+    float prevStart, prevEnd;
 
     private void Awake()
     {
@@ -159,6 +176,9 @@ public sealed class PlainsAmbience : MonoBehaviour
         StopStreaming();
 
         biome = source;
+        swampAmbience = source.GetComponent<SwampAmbience>();
+        snowAmbience = source.GetComponent<SnowAmbience>();
+        desertAmbience = source.GetComponent<DesertAmbience>();
         settings = values ?? new Settings();
         allowed = accept;
 
@@ -186,100 +206,222 @@ public sealed class PlainsAmbience : MonoBehaviour
         enabled = true;
     }
 
-    public void Track(Terrain tile) { if (running && tile && !tiles.Contains(tile)) { tiles.Add(tile); nextCheck=0; } }
+    public void Track(Terrain tile) { if (running && tile && !tiles.Contains(tile)) { tiles.Add(tile); nextCheck = 0; } }
 
-    public void RegisterTree(GameObject tree,Terrain tile,Vector3 foot)
+    public void RegisterTree(GameObject tree, Terrain tile, Vector3 foot)
     {
         if (!running) return;
         var renderers = tree.GetComponentsInChildren<MeshRenderer>(true);
-        float height=1f;
+        float height = 1f;
         foreach (var r in renderers)
-            height = Mathf.Max(height, r.bounds.max.y-foot.y);
-        roots.Add(new TreeRoot { tree=tree.transform, terrain=tile, position=foot,
-            radius=Mathf.Clamp(height*.18f,1.4f,3.2f) });
+            height = Mathf.Max(height, r.bounds.max.y - foot.y);
+        roots.Add(new TreeRoot
+        {
+            tree = tree.transform,
+            terrain = tile,
+            position = foot,
+            radius = Mathf.Clamp(height * .18f, 1.4f, 3.2f)
+        });
         foreach (var r in renderers)
         {
             if (settings.castTreeShadows)
             {
-                if (r.shadowCastingMode == ShadowCastingMode.Off) r.shadowCastingMode=ShadowCastingMode.On;
-                r.receiveShadows=true;
+                if (r.shadowCastingMode == ShadowCastingMode.Off) r.shadowCastingMode = ShadowCastingMode.On;
+                r.receiveShadows = true;
             }
             if (!settings.canopyWind || !canopy || !canopy.isSupported) continue;
             var mats = r.sharedMaterials;
             bool changed = false;
-            for (int i=0;i<mats.Length;i++)
+            for (int i = 0; i < mats.Length; i++)
             {
-                var src=mats[i];
+                var src = mats[i];
                 if (!src || !src.shader) continue;
-                string shader=src.shader.name;
-                if (shader!="Standard" && shader!="Standard (Specular setup)" &&
-                    shader!="Plains/BluBlu Built-in Preview" && shader!="Legacy Shaders/Diffuse") continue;
-                if (src.HasProperty("_Mode") && src.GetFloat("_Mode")>1f) continue;
-                if (!windMaterials.TryGetValue(src,out var m))
+                string shader = src.shader.name;
+                if (shader != "Standard" && shader != "Standard (Specular setup)" &&
+                    shader != "Plains/BluBlu Built-in Preview" && shader != "Legacy Shaders/Diffuse") continue;
+                if (src.HasProperty("_Mode") && src.GetFloat("_Mode") > 1f) continue;
+                if (!windMaterials.TryGetValue(src, out var m))
                 {
-                    m=new Material(canopy);
-                    m.mainTexture=src.mainTexture;
-                    m.mainTextureScale=src.mainTextureScale;
-                    m.mainTextureOffset=src.mainTextureOffset;
-                    if (src.HasProperty("_Color")) m.color=src.color;
-                    if (src.HasProperty("_UseVertex")) m.SetFloat("_UseVertex",src.GetFloat("_UseVertex"));
+                    m = new Material(canopy);
+                    m.mainTexture = src.mainTexture;
+                    m.mainTextureScale = src.mainTextureScale;
+                    m.mainTextureOffset = src.mainTextureOffset;
+                    if (src.HasProperty("_Color")) m.color = src.color;
+                    if (src.HasProperty("_UseVertex")) m.SetFloat("_UseVertex", src.GetFloat("_UseVertex"));
                     if (src.HasProperty("_Cutoff") && (src.IsKeywordEnabled("_ALPHATEST_ON") || shader.StartsWith("Plains/")))
-                        m.SetFloat("_Cutoff",src.GetFloat("_Cutoff"));
-                    m.SetFloat("_Breeze",settings.wind);
-                    windMaterials.Add(src,m);
+                        m.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));
+                    m.SetFloat("_Breeze", settings.wind);
+                    windMaterials.Add(src, m);
                 }
-                mats[i]=m;
-                changed=true;
+                mats[i] = m;
+                changed = true;
             }
             if (!changed) continue;
-            r.sharedMaterials=mats;
+            r.sharedMaterials = mats;
             r.GetPropertyBlock(props);
-            props.SetVector("_BaseHeight",new Vector4(foot.y,height,foot.x,foot.z));
+            props.SetVector("_BaseHeight", new Vector4(foot.y, height, foot.x, foot.z));
             r.SetPropertyBlock(props);
-            var b=r.localBounds;
-            b.Expand(1.6f/Mathf.Max(.01f,Mathf.Min(Mathf.Abs(r.transform.lossyScale.x),Mathf.Abs(r.transform.lossyScale.z))));
-            r.localBounds=b;
+            var b = r.localBounds;
+            b.Expand(1.6f / Mathf.Max(.01f, Mathf.Min(Mathf.Abs(r.transform.lossyScale.x), Mathf.Abs(r.transform.lossyScale.z))));
+            r.localBounds = b;
         }
     }
 
-    void OnEnable() { Camera.onPreCull+=Before; Camera.onPostRender+=After; }
-    void OnDisable() { Camera.onPreCull-=Before; Camera.onPostRender-=After; Restore(); }
+    void OnEnable() { Camera.onPreCull += Before; Camera.onPostRender += After; }
+    void OnDisable() { Camera.onPreCull -= Before; Camera.onPostRender -= After; Restore(); }
     void OnDestroy() { StopStreaming(); }
-    void After(Camera cam) { if (cam==modified) Restore(); }
+    void After(Camera cam) { if (cam == modified) Restore(); }
     void Restore()
     {
-        if (ReferenceEquals(modified,null)) return;
-        RenderSettings.fog=prevFog;
-        RenderSettings.fogMode=prevMode;
-        RenderSettings.fogColor=prevColour;
-        RenderSettings.fogStartDistance=prevStart;
-        RenderSettings.fogEndDistance=prevEnd;
-        modified=null;
+        if (ReferenceEquals(modified, null)) return;
+        if (swampAmbience) swampAmbience.RestoreLighting();
+        RenderSettings.fog = prevFog;
+        RenderSettings.fogMode = prevMode;
+        RenderSettings.fogColor = prevColour;
+        RenderSettings.fogStartDistance = prevStart;
+        RenderSettings.fogEndDistance = prevEnd;
+        if (appliedBiomeSky && modified)
+        {
+            modified.backgroundColor = savedBackground;
+            modified.clearFlags = savedClearFlags;
+        }
+        appliedBiomeSky = false;
+        modified = null;
     }
     void Before(Camera cam)
     {
-        if (!running || !cam || cam!=main || !settings.distanceFog || blend<.001f || modified ||
-            SceneManager.GetActiveScene()!=gameObject.scene) return;
-        prevFog=RenderSettings.fog;
-        prevMode=RenderSettings.fogMode;
-        if (prevFog && prevMode!=FogMode.Linear) return;
-        prevStart=RenderSettings.fogStartDistance;
-        prevEnd=RenderSettings.fogEndDistance;
-        prevColour=RenderSettings.fogColor;
-        modified=cam;
-        float limit=prevEnd>0 ? Mathf.Min(prevEnd,cam.farClipPlane) : cam.farClipPlane;
-        float end=Mathf.Min(limit,settings.hazeEnd);
-        float fromEnd=prevFog ? limit : cam.farClipPlane;
-        float fromStart=prevFog ? Mathf.Min(prevStart,limit*.95f) : cam.farClipPlane*.98f;
-        float start=Mathf.Min(settings.hazeStart,end*.55f);
-        if (prevFog) start=Mathf.Min(start,fromStart);
-        Color sky=cam.clearFlags==CameraClearFlags.SolidColor ? cam.backgroundColor : RenderSettings.ambientSkyColor;
-        Color haze=Color.Lerp(sky,Color.white,Mathf.Clamp01(sky.maxColorComponent)*.22f);
-        RenderSettings.fogColor=prevFog ? Color.Lerp(prevColour,haze,blend) : haze;
-        RenderSettings.fogMode=FogMode.Linear;
-        RenderSettings.fogStartDistance=Mathf.Lerp(fromStart,start,blend);
-        RenderSettings.fogEndDistance=Mathf.Lerp(fromEnd,end,blend);
-        RenderSettings.fog=true;
+        float desertBlend = desertAmbience && desertAmbience.isActiveAndEnabled
+            ? desertAmbience.DesertBlend : 0f;
+        float swampBlend = swampAmbience && swampAmbience.isActiveAndEnabled
+            ? swampAmbience.SwampBlend : 0f;
+        float weatherBlend = Mathf.Max(snowBlend, desertBlend);
+        float totalBlend = Mathf.Max(swampBlend, Mathf.Max(blend, weatherBlend));
+
+        if (!running ||
+            !cam ||
+            cam != main ||
+            (!settings.distanceFog && swampBlend < .001f) ||
+            totalBlend < 0.001f ||
+            modified ||
+            SceneManager.GetActiveScene() != gameObject.scene)
+        {
+            return;
+        }
+
+        prevFog = RenderSettings.fog;
+        prevMode = RenderSettings.fogMode;
+
+        if (prevFog && prevMode != FogMode.Linear && swampBlend < .001f)
+            return;
+
+        prevStart = RenderSettings.fogStartDistance;
+        prevEnd = RenderSettings.fogEndDistance;
+        prevColour = RenderSettings.fogColor;
+
+        modified = cam;
+
+        float limit = prevEnd > 0f
+            ? Mathf.Min(prevEnd, cam.farClipPlane)
+            : cam.farClipPlane;
+
+        float desertShare = desertBlend / Mathf.Max(0.00001f, snowBlend + desertBlend);
+        float desiredEnd = Mathf.Lerp(
+            settings.hazeEnd,
+            Mathf.Lerp(350f, settings.desertFogEnd, desertShare),
+            weatherBlend
+        );
+
+        float desiredStart = Mathf.Lerp(
+            settings.hazeStart,
+            Mathf.Lerp(65f, settings.desertFogStart, desertShare),
+            weatherBlend
+        );
+
+        float marshMix = swampBlend / Mathf.Max(.001f, totalBlend);
+        if (swampBlend > 0f)
+            swampAmbience.BlendFog(ref desiredStart, ref desiredEnd, marshMix);
+        float end = Mathf.Min(limit, desiredEnd);
+
+        float fromEnd = prevFog
+            ? limit
+            : cam.farClipPlane;
+
+        float fromStart = prevFog
+            ? Mathf.Min(prevStart, limit * 0.95f)
+            : cam.farClipPlane * 0.98f;
+
+        float start = Mathf.Min(
+            desiredStart,
+            end * 0.55f
+        );
+
+        if (prevFog)
+            start = Mathf.Min(start, fromStart);
+
+        Color sky = cam.clearFlags == CameraClearFlags.SolidColor
+            ? cam.backgroundColor
+            : RenderSettings.ambientSkyColor;
+
+        Color plainsHaze = Color.Lerp(
+            sky,
+            Color.white,
+            Mathf.Clamp01(sky.maxColorComponent) * 0.22f
+        );
+
+        float daylight = Mathf.Clamp01(
+            sky.maxColorComponent
+        );
+
+        Color snowHaze = Color.Lerp(
+            new Color(0.055f, 0.085f, 0.15f),
+            new Color(0.72f, 0.82f, 0.92f),
+            daylight
+        );
+
+        Color desertHaze = Color.Lerp(
+            settings.desertNightHaze,
+            settings.desertDayHaze,
+            daylight
+        );
+
+        Color weatherHaze = Color.Lerp(snowHaze, desertHaze, desertShare);
+        Color haze = Color.Lerp(plainsHaze, weatherHaze, weatherBlend);
+
+        Color marshHaze = swampBlend > 0f ? swampAmbience.BeginLighting(daylight) : haze;
+        haze = Color.Lerp(haze, marshHaze, marshMix);
+
+        RenderSettings.fogColor = prevFog
+            ? Color.Lerp(prevColour, haze, totalBlend)
+            : haze;
+
+        if ((desertBlend > 0.001f || swampBlend > 0.001f) &&
+            (cam.clearFlags == CameraClearFlags.SolidColor || cam.clearFlags == CameraClearFlags.Skybox))
+        {
+            savedBackground = cam.backgroundColor;
+            savedClearFlags = cam.clearFlags;
+            appliedBiomeSky = true;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            Color tint = Color.Lerp(sky, desertHaze, desertBlend);
+            tint = Color.Lerp(tint, marshHaze, swampBlend);
+            tint.a = savedBackground.a;
+            cam.backgroundColor = tint;
+        }
+
+        RenderSettings.fogMode = FogMode.Linear;
+
+        RenderSettings.fogStartDistance = Mathf.Lerp(
+            fromStart,
+            start,
+            totalBlend
+        );
+
+        RenderSettings.fogEndDistance = Mathf.Lerp(
+            fromEnd,
+            end,
+            totalBlend
+        );
+
+        RenderSettings.fog = true;
     }
 
     private void UpdateWindStreaks()
@@ -381,120 +523,122 @@ public sealed class PlainsAmbience : MonoBehaviour
     void LateUpdate()
     {
         if (!running || !biome) return;
-        main=Camera.main;
-        bool visible=main && SceneManager.GetActiveScene()==gameObject.scene;
-        if (!visible) { blend=0; return; }
-        var eye=main.transform.position;
-        biome.GetBiomeBlend(eye.x,eye.z,out _,out float plains,out _,out _);
-        float target=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.18f,.92f,plains));
-        blend=Mathf.MoveTowards(blend,target,Time.deltaTime*.65f);
-        if (lastWind!=settings.wind)
+        main = Camera.main;
+        bool visible = main && SceneManager.GetActiveScene() == gameObject.scene;
+        if (!visible) { blend = 0; return; }
+        var eye = main.transform.position;
+
+        snowBlend = snowAmbience != null ? snowAmbience.SnowBlend : 0f;
+
+        biome.GetBiomeBlend(eye.x, eye.z, out _, out float plains, out _, out _);
+        float target = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.18f, .92f, plains));
+        blend = Mathf.MoveTowards(blend, target, Time.deltaTime * .65f);
+        if (lastWind != settings.wind)
         {
-            lastWind=settings.wind;
-            foreach (var m in windMaterials.Values) m.SetFloat("_Breeze",lastWind);
+            lastWind = settings.wind;
+            foreach (var m in windMaterials.Values) m.SetFloat("_Breeze", lastWind);
         }
-        for(int i=tiles.Count-1;i>=0;i--) if (!tiles[i]) tiles.RemoveAt(i);
+        for (int i = tiles.Count - 1; i >= 0; i--) if (!tiles[i]) tiles.RemoveAt(i);
 
         Stream(new Vector2(eye.x, eye.z));
         UpdateWindStreaks();
 
-        if (contact) contact.SetFloat("_Strength",settings.rootShadow);
-        for(int i=roots.Count-1;i>=0;i--)
+        if (contact) contact.SetFloat("_Strength", settings.rootShadow);
+        for (int i = roots.Count - 1; i >= 0; i--)
         {
-            TreeRoot root=roots[i];
+            TreeRoot root = roots[i];
             if (!root.tree || !root.terrain)
             {
-                if(root.mesh) Destroy(root.mesh);
+                if (root.mesh) Destroy(root.mesh);
                 roots.RemoveAt(i);
                 continue;
             }
-            if (!contact || !root.tree.gameObject.activeInHierarchy || settings.rootShadow<=0 ||
-                (root.position-eye).sqrMagnitude>10000f ||
-                (root.position-root.tree.position).sqrMagnitude>1f) continue;
-            if (!root.mesh) { root.mesh=RootMesh(root); roots[i]=root; }
-            Graphics.DrawMesh(root.mesh,Matrix4x4.Translate(root.position),contact,root.tree.gameObject.layer,
-                main,0,null,ShadowCastingMode.Off,false);
+            if (!contact || !root.tree.gameObject.activeInHierarchy || settings.rootShadow <= 0 ||
+                (root.position - eye).sqrMagnitude > 10000f ||
+                (root.position - root.tree.position).sqrMagnitude > 1f) continue;
+            if (!root.mesh) { root.mesh = RootMesh(root); roots[i] = root; }
+            Graphics.DrawMesh(root.mesh, Matrix4x4.Translate(root.position), contact, root.tree.gameObject.layer,
+                main, 0, null, ShadowCastingMode.Off, false);
         }
     }
 
     Mesh RootMesh(TreeRoot root)
     {
-        const int segments=12;
-        var v=new List<Vector3>(); var c=new List<Color32>(); var ids=new List<int>();
-        var tile=root.terrain;
-        for (int ring=0;ring<=3;ring++)
+        const int segments = 12;
+        var v = new List<Vector3>(); var c = new List<Color32>(); var ids = new List<int>();
+        var tile = root.terrain;
+        for (int ring = 0; ring <= 3; ring++)
         {
-            for (int i=0;i<(ring==0?1:segments);i++)
+            for (int i = 0; i < (ring == 0 ? 1 : segments); i++)
             {
-                float a=i*Mathf.PI*2/segments;
-                Vector3 p=root.position+new Vector3(Mathf.Cos(a),0,Mathf.Sin(a))*root.radius*(ring/3f);
-                p.y=tile.SampleHeight(p)+tile.transform.position.y+.035f;
-                int k=v.Count;
-                v.Add(p-root.position);
-                c.Add(new Color32(0,0,0,(byte)(ring==0?255:ring==1?182:ring==2?61:0)));
-                if(ring==0) continue;
-                int next=i==segments-1?k+1-segments:k+1;
-                int inner=ring==1?0:k-segments;
+                float a = i * Mathf.PI * 2 / segments;
+                Vector3 p = root.position + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * root.radius * (ring / 3f);
+                p.y = tile.SampleHeight(p) + tile.transform.position.y + .035f;
+                int k = v.Count;
+                v.Add(p - root.position);
+                c.Add(new Color32(0, 0, 0, (byte)(ring == 0 ? 255 : ring == 1 ? 182 : ring == 2 ? 61 : 0)));
+                if (ring == 0) continue;
+                int next = i == segments - 1 ? k + 1 - segments : k + 1;
+                int inner = ring == 1 ? 0 : k - segments;
                 ids.Add(inner); ids.Add(k); ids.Add(next);
-                if(ring>1) {ids.Add(inner); ids.Add(next); ids.Add(next-segments);}
+                if (ring > 1) { ids.Add(inner); ids.Add(next); ids.Add(next - segments); }
             }
         }
-        var mesh=new Mesh { name="Plains root shade" };
-        mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(ids,0); mesh.UploadMeshData(true);
+        var mesh = new Mesh { name = "Plains root shade" };
+        mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(ids, 0); mesh.UploadMeshData(true);
         return mesh;
     }
 
     void Stream(Vector2 eye)
     {
-        if (builtGrass!=settings.grassDensity || builtFlowers!=settings.flowerDensity)
+        if (builtGrass != settings.grassDensity || builtFlowers != settings.flowerDensity)
         {
             foreach (var patchToRelease in patches.Values) Release(patchToRelease);
             patches.Clear();
-            builtGrass=settings.grassDensity;
-            builtFlowers=settings.flowerDensity;
-            nextCheck=0;
+            builtGrass = settings.grassDensity;
+            builtFlowers = settings.flowerDensity;
+            nextCheck = 0;
         }
-        if (Time.unscaledTime<nextCheck && (eye-lastEye).sqrMagnitude<4f) return;
-        lastEye=eye;
-        float draw=settings.detailDistance;
+        if (Time.unscaledTime < nextCheck && (eye - lastEye).sqrMagnitude < 4f) return;
+        lastEye = eye;
+        float draw = settings.detailDistance;
         expired.Clear();
-        foreach(var pair in patches)
+        foreach (var pair in patches)
         {
-            var mid=biome.WorldCentre+new Vector2((pair.Key.x+.5f)*Cell,(pair.Key.y+.5f)*Cell);
-            if (!pair.Value.tile || (mid-eye).sqrMagnitude>(draw+44f)*(draw+44f)) expired.Add(pair.Key);
+            var mid = biome.WorldCentre + new Vector2((pair.Key.x + .5f) * Cell, (pair.Key.y + .5f) * Cell);
+            if (!pair.Value.tile || (mid - eye).sqrMagnitude > (draw + 44f) * (draw + 44f)) expired.Add(pair.Key);
         }
-        foreach(var k in expired) { Release(patches[k]); patches.Remove(k); }
-        float range=draw+19f;
-        int cx,cz;
-        int r=Mathf.CeilToInt(range/Cell);
-        // Cell indices are relative to the same origin as the 250 m streaming tiles.
-        Vector2 zero=biome.WorldCentre;
-        cx=Mathf.FloorToInt((eye.x-zero.x)/Cell);
-        cz=Mathf.FloorToInt((eye.y-zero.y)/Cell);
-        for(int pass=0;pass<2;pass++)
+        foreach (var k in expired) { Release(patches[k]); patches.Remove(k); }
+        float range = draw + 19f;
+        int cx, cz;
+        int r = Mathf.CeilToInt(range / Cell);
+        Vector2 zero = biome.WorldCentre;
+        cx = Mathf.FloorToInt((eye.x - zero.x) / Cell);
+        cz = Mathf.FloorToInt((eye.y - zero.y) / Cell);
+        for (int pass = 0; pass < 2; pass++)
         {
-            float best=range*range;
-            Vector2Int chosen=default;
-            Terrain terrain=null;
-            for(int x=cx-r;x<=cx+r;x++)
-            for(int z=cz-r;z<=cz+r;z++)
-            {
-                var key=new Vector2Int(x,z);
-                if(patches.ContainsKey(key)) continue;
-                var mid=zero+new Vector2((x+.5f)*Cell,(z+.5f)*Cell);
-                float sq=(mid-eye).sqrMagnitude;
-                if(sq>=best) continue;
-                foreach(var t in tiles)
+            float best = range * range;
+            Vector2Int chosen = default;
+            Terrain terrain = null;
+            for (int x = cx - r; x <= cx + r; x++)
+                for (int z = cz - r; z <= cz + r; z++)
                 {
-                    var o=t.transform.position;
-                    var size=t.terrainData.size;
-                    if(mid.x<o.x || mid.x>=o.x+size.x || mid.y<o.z || mid.y>=o.z+size.z) continue;
-                    best=sq; chosen=key; terrain=t; break;
+                    var key = new Vector2Int(x, z);
+                    if (patches.ContainsKey(key)) continue;
+                    var mid = zero + new Vector2((x + .5f) * Cell, (z + .5f) * Cell);
+                    float sq = (mid - eye).sqrMagnitude;
+                    if (sq >= best) continue;
+                    foreach (var t in tiles)
+                    {
+                        var o = t.transform.position;
+                        var size = t.terrainData.size;
+                        if (mid.x < o.x || mid.x >= o.x + size.x || mid.y < o.z || mid.y >= o.z + size.z) continue;
+                        best = sq; chosen = key; terrain = t; break;
+                    }
                 }
-            }
-            if(!terrain) { nextCheck=Time.unscaledTime+.18f; break; }
+            if (!terrain) { nextCheck = Time.unscaledTime + .18f; break; }
 
-            Vector2 origin = zero + new Vector2( chosen.x * Cell, chosen.y * Cell);
+            Vector2 origin = zero + new Vector2(chosen.x * Cell, chosen.y * Cell);
 
             GameObject vegetation = PlainsMeadow.Build(
                 terrain,
