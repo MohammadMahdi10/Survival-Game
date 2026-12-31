@@ -31,6 +31,11 @@ public class CraftingManager : MonoBehaviour
                     new CraftingRecipe(ItemType.WoodDoor, new[] { "B", "B", "B" },
                         new() { ['B'] = ItemType.WoodBlock }),
 
+                    new CraftingRecipe(ItemType.WoodFoundation, new[] { "PPP", "L L" },
+                        new() { ['P'] = ItemType.WoodBlock, ['L'] = ItemType.Wood }, resultCount: 4),
+                    new CraftingRecipe(ItemType.Furnace, new[] { "RRR", "R R", "RRR" },
+                        new() { ['R'] = ItemType.PlainsStone }),
+
                     new CraftingRecipe(ItemType.BasicSword, new[] { "S", "S", "W" },
                         new() { ['S'] = ItemType.PlainsStone, ['W'] = ItemType.Wood }),
 

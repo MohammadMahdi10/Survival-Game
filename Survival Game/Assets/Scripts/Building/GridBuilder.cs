@@ -17,6 +17,7 @@ public sealed class GridBuilder : MonoBehaviour
     [SerializeField] private GameObject woodStairs;
     [SerializeField] private GameObject woodDoor;
     [SerializeField] private GameObject glassBlock;
+    [SerializeField] private GameObject logBlock;
     [Header("Placement")]
     [SerializeField, Min(1)] private float reach = 5f;
     [SerializeField, Min(.1f)] private float breakSeconds = .7f;
@@ -25,23 +26,38 @@ public sealed class GridBuilder : MonoBehaviour
     [SerializeField] private ProceduralBiomeGenerator world;
     [SerializeField] private ProceduralTerrainStreamer streamer;
 
+    [Header("Furnace")]
+    [SerializeField] GameObject furnace;
+    [SerializeField] FurnacePanel furnacePanel;
+    private RockDeposit mining;
+    private float miningTime;
+
+    [Header("Wooden foundations")]
+    [SerializeField] private GameObject woodFoundation;
+    [SerializeField, Min(1f)] private float maxLegLength = 8f;
+    [SerializeField, Min(0f)] private float extraLift = .25f;
+    private const float DeckHalf = .075f;
+    private const float FootInset = .4f;
+    private const float Embed = .08f;
+    private readonly float[] lengths = new float[4];
+    private readonly RaycastHit[] groundHits = new RaycastHit[48];
+    private static readonly string[] legs = { "LegFL", "LegFR", "LegBL", "LegBR" };
+    private static readonly Vector3[] corners =
+    {
+        new Vector3(-FootInset,0,FootInset), new Vector3(FootInset,0,FootInset),
+        new Vector3(-FootInset,0,-FootInset), new Vector3(FootInset,0,-FootInset)
+    };
+    private string foundationError;
+
     private Material preview;
     [Header("Aim and outline")]
     [SerializeField] private RectTransform crosshair;
     [SerializeField] private Color outlineColor = new Color(.025f, .025f, .025f, .94f);
     [SerializeField, Range(1f, 4f)] private float outlinePixels = 1.6f;
-    [SerializeField] private bool outlineTargetInstead;
     private Mesh lineMesh;
     private readonly List<Vector3> vertices = new(128);
     private readonly List<Vector3> normals = new(128);
     private readonly List<int> indices = new(192);
-    private static readonly Vector2[] boxProfile = {
-        new(-.5f,-.5f),new(.5f,-.5f),new(.5f,.5f),new(-.5f,.5f)
-    };
-    private static readonly Vector2[] stairProfile = {
-        new(-.5f,-.5f),new(.5f,-.5f),new(.5f,.5f),new(.25f,.5f),
-        new(.25f,.25f),new(0,.25f),new(0,0),new(-.25f,0),new(-.25f,-.25f),new(-.5f,-.25f)
-    };
     private PlacedBuildingPiece breaking;
     private float progress;
     private readonly List<PlacedBuildingPiece> doors = new();
@@ -55,6 +71,15 @@ public sealed class GridBuilder : MonoBehaviour
     private void Update()
     {
         var keys = Keyboard.current;
+        if (keys != null && keys.f7Key.wasPressedThisFrame && hotbar && hotbar.Inventory &&
+            Cursor.lockState == CursorLockMode.Locked && Time.timeScale > 0f)
+        {
+            bool ok = true;
+            foreach (ItemType t in new[] { ItemType.PlainsStone, ItemType.DesertStone, ItemType.SwampStone, ItemType.IceStone, ItemType.Sand, ItemType.Mutton })
+                ok &= hotbar.Inventory.TryAddItem(t, 8);
+            PromptUI.Show(ok ? "Furnace test supplies added" : "Some stacks did not fit");
+            return;
+        }
         if (keys == null || !keys.bKey.wasPressedThisFrame ||
             Cursor.lockState != CursorLockMode.Locked || Time.timeScale <= 0f) return;
         if (!hotbar || !hotbar.Inventory)
@@ -63,7 +88,8 @@ public sealed class GridBuilder : MonoBehaviour
             return;
         }
 
-        ItemType type = keys.shiftKey.isPressed ? ItemType.Wood : ItemType.WoodBlock;
+        ItemType type = keys.altKey.isPressed ? ItemType.WoodFoundation :
+            keys.shiftKey.isPressed ? ItemType.Wood : ItemType.WoodBlock;
         GridInventory bag = hotbar.Inventory;
         int max = ItemInfo.MaxStack(type);
         int room = 0;
@@ -82,7 +108,7 @@ public sealed class GridBuilder : MonoBehaviour
         }
 
         string message = "+" + amount + " " + ItemInfo.GetName(type);
-        if (type == ItemType.WoodBlock)
+        if (ItemInfo.IsBuildingPiece(type))
         {
             for (int i = 0; i < GridInventory.HotbarSize; i++)
             {
@@ -106,6 +132,7 @@ public sealed class GridBuilder : MonoBehaviour
         streamer = FindFirstObjectByType<ProceduralTerrainStreamer>();
         GameObject Load(string id) =>
             UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Building/Prefabs/" + id + ".prefab");
+        woodFoundation = Load("WoodFoundation");
         woodBlock = Load("WoodBlock");
         woodStairs = Load("WoodStairs");
         woodWall = Load("WoodWall");
@@ -116,6 +143,7 @@ public sealed class GridBuilder : MonoBehaviour
 
     private void Awake()
     {
+        if (!furnacePanel) furnacePanel = GetComponent<FurnacePanel>();
         if (!playerRoot) playerRoot = transform;
         if (!hotbar) hotbar = FindFirstObjectByType<Hotbar>();
         if (!view) view = Camera.main;
@@ -157,6 +185,9 @@ public sealed class GridBuilder : MonoBehaviour
 
     private GameObject Model(ItemType kind) => kind switch
     {
+        ItemType.Furnace => furnace,
+        ItemType.WoodFoundation => woodFoundation,
+        ItemType.Wood => logBlock,
         ItemType.WoodBlock => woodBlock,
         ItemType.WoodStairs => woodStairs,
         ItemType.WoodWall => woodWall,
@@ -199,46 +230,97 @@ public sealed class GridBuilder : MonoBehaviour
         indices.Add(start); indices.Add(start + 2); indices.Add(start + 3);
     }
 
-    private void Draw(ItemType kind, Vector3 centre, Quaternion rotation)
+    private void DrawSquare(Vector3 centre, Vector3 normal, bool stilts = false)
     {
         vertices.Clear();
         normals.Clear();
         indices.Clear();
-        bool thin = kind == ItemType.WoodDoor || kind == ItemType.WoodWall;
-        float h = kind == ItemType.WoodDoor ? 2f : 1f;
-        float depth = thin ? .15f : 1f;
-        var profile = kind == ItemType.WoodStairs ? stairProfile : boxProfile;
-        Vector3 left = rotation * Vector3.left * .502f;
-        Vector3 Offset(Vector2 v) => centre + rotation * new Vector3(0, v.y * (h + .004f), v.x * (depth + .004f));
-        for (int i = 0; i < profile.Length; i++)
+
+        Vector3 right = Mathf.Abs(normal.y) > 0.7f
+            ? Vector3.right
+            : Vector3.Cross(Vector3.up, normal).normalized;
+
+        Vector3 up = Vector3.Cross(normal, right).normalized;
+
+        right *= 0.502f;
+        up *= 0.502f;
+
+        Vector3 a = centre - right - up;
+        Vector3 b = centre + right - up;
+        Vector3 c = centre + right + up;
+        Vector3 d = centre - right + up;
+
+        Stroke(a, b);
+        Stroke(b, c);
+        Stroke(c, d);
+        Stroke(d, a);
+        if (stilts)
         {
-            Vector3 a = Offset(profile[i]);
-            Vector3 b = Offset(profile[(i + 1) % profile.Length]);
-            Stroke(a + left, b + left);
-            Stroke(a - left, b - left);
-            Stroke(a + left, a - left);
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 top = centre + corners[i];
+                Stroke(top, top - Vector3.up * (lengths[i] + DeckHalf * 2f - Embed));
+            }
         }
+
         if (indices.Count == 0) return;
+
         lineMesh.Clear();
         lineMesh.SetVertices(vertices);
         lineMesh.SetNormals(normals);
         lineMesh.SetTriangles(indices, 0);
+
         preview.color = outlineColor;
-        Graphics.DrawMesh(lineMesh, Matrix4x4.identity, preview, 0, view, 0, null, ShadowCastingMode.Off, false);
+
+        Graphics.DrawMesh(
+            lineMesh,
+            Matrix4x4.identity,
+            preview,
+            0,
+            view,
+            0,
+            null,
+            ShadowCastingMode.Off,
+            false
+        );
     }
 
-    private void DrawTarget(PlacedBuildingPiece piece)
+    private void DrawTarget(
+        PlacedBuildingPiece piece,
+        RaycastHit hit)
     {
+        if (piece.Kind == ItemType.WoodFoundation)
+        {
+            DrawSquare(piece.Centre + Vector3.up * (DeckHalf + .004f), Vector3.up);
+            return;
+        }
+        Vector3 centre = piece.PanelCentre;
+
+        Vector3 normal = Mathf.Abs(hit.normal.y) > 0.7f
+            ? Vector3.up * Mathf.Sign(hit.normal.y)
+            : Cardinal(hit.normal);
+
+        float depth = 0.503f;
+
+        if (piece.Thin)
+        {
+            Vector3 panel = piece.PanelNormal;
+
+            normal = Vector3.Dot(
+                panel,
+                view.transform.position - centre
+            ) >= 0f ? panel : -panel;
+
+            depth = 0.079f;
+        }
+
         if (piece.IsDoor)
         {
-            var hinge = piece.transform.Find("Hinge");
-            if (hinge)
-            {
-                Draw(piece.Kind, hinge.TransformPoint(Vector3.right * .5f), hinge.rotation);
-                return;
-            }
+            centre += Vector3.up *
+                (hit.point.y >= centre.y ? 0.5f : -0.5f);
         }
-        Draw(piece.Kind, piece.Centre, piece.transform.rotation);
+
+        DrawSquare(centre + normal * depth, normal);
     }
 
     private static Vector3 Cardinal(Vector3 v)
@@ -273,20 +355,41 @@ public sealed class GridBuilder : MonoBehaviour
         bool thin = door || kind == ItemType.WoodWall;
         float height = door ? 2f : 1f;
         Vector3 eye = view.transform.position;
-        Vector3 forward = Cardinal(hit.point - eye);
+        Vector3 look = view.transform.forward;
+        look.y = 0f;
+
+        if (look.sqrMagnitude < 0.0001f)
+            look = Vector3.Cross(view.transform.right, Vector3.up);
+
+        Vector3 forward = Cardinal(look.normalized);
+        Vector3 facing = forward;
         p = hit.point;
         rot = Quaternion.identity;
-        if (!support)
+        if (kind == ItemType.WoodFoundation)
+            return PlanFoundation(hit, support, out p);
+        if (support && support.Kind == ItemType.WoodFoundation)
+        {
+            if (hit.normal.y < .7f || hit.point.y < support.Centre.y) return false;
+            p = support.Centre + Vector3.up * (DeckHalf + height * .5f);
+            if (thin)
+            {
+                Vector3 edge = facing * Mathf.Sign(Vector3.Dot(hit.point - support.Centre, facing));
+                p += edge * .5f;
+                forward = -facing;
+            }
+        }
+        else if (!support)
         {
             if (!Ground(hit.collider) || hit.normal.y < .82f) return false;
             p.x = Mathf.Round(p.x);
             p.z = Mathf.Round(p.z);
             if (thin)
             {
-                Vector3 edge = Cardinal(hit.point - p);
-                if ((hit.point - p).sqrMagnitude < .01f) edge = -forward;
-                p += edge * .5f;
-                forward = Vector3.Dot(edge, eye - p) >= 0 ? edge : -edge;
+                Vector3 edge = facing *
+                    Mathf.Sign(Vector3.Dot(hit.point - p, facing));
+
+                p += edge * 0.5f;
+                forward = -facing;
             }
             if (!hit.collider.Raycast(new Ray(p + Vector3.up * 1.2f, Vector3.down), out var ground, 2.4f))
                 return false;
@@ -297,7 +400,7 @@ public sealed class GridBuilder : MonoBehaviour
             for (int i = 0; i < count; i++)
             {
                 var other = overlaps[i].GetComponentInParent<PlacedBuildingPiece>();
-                if (!other) continue;
+                if (!other || other.Kind == ItemType.WoodFoundation) continue;
                 float baseY = other.Centre.y - other.Height * .5f + height * .5f;
                 float snapY = baseY + Mathf.Round(p.y - baseY);
                 if (Mathf.Abs(snapY - p.y) < best)
@@ -338,7 +441,7 @@ public sealed class GridBuilder : MonoBehaviour
             }
             else if (thin)
             {
-                Vector3 edge = vertical ? Cardinal(hit.point - at) : face;
+                Vector3 edge = vertical ? facing * Mathf.Sign(Vector3.Dot(hit.point - at, facing)) : face;
                 if (vertical)
                     p = at + edge * .5f + Vector3.up * sign * ((height + 1f) * .5f);
                 else
@@ -347,15 +450,59 @@ public sealed class GridBuilder : MonoBehaviour
             }
             else p = at + (vertical ? Vector3.up * sign : face);
         }
-        if (thin || kind == ItemType.WoodStairs) rot = Quaternion.LookRotation(forward);
+        if (thin)
+        {
+            rot = Quaternion.LookRotation(forward);
+        }
+
+        if (kind == ItemType.WoodStairs)
+        {
+            Vector3 lookDirection = view.transform.forward;
+            lookDirection.y = 0f;
+
+            if (lookDirection.sqrMagnitude < 0.0001f)
+                lookDirection = Vector3.Cross(view.transform.right, Vector3.up);
+
+            Vector3 direction = Cardinal(lookDirection.normalized);
+
+            bool upsideDown = support &&
+                (hit.normal.y < -0.7f ||
+                (Mathf.Abs(hit.normal.y) <= 0.7f && hit.point.y > p.y));
+
+            rot = Quaternion.LookRotation(
+                direction,
+                upsideDown ? Vector3.down : Vector3.up
+            );
+        }
+
+        if (kind == ItemType.Furnace) rot = Quaternion.LookRotation(-facing);
+        if (kind == ItemType.Wood)
+        {
+            if (!support || Mathf.Abs(hit.normal.y) > 0.7f)
+            {
+                rot = Quaternion.identity;
+            }
+            else
+            {
+                Vector3 axis = Cardinal(hit.normal);
+
+                rot = Quaternion.FromToRotation(
+                    Vector3.up,
+                    axis
+                );
+            }
+        }
+
         return true;
     }
 
     private bool Allowed(Vector3 p, Quaternion rot, ItemType kind)
     {
         bool thin = kind == ItemType.WoodDoor || kind == ItemType.WoodWall;
-        float height = kind == ItemType.WoodDoor ? 2f : 1f;
+        bool foundation = kind == ItemType.WoodFoundation;
+        float height = foundation ? DeckHalf * 2f : kind == ItemType.WoodDoor ? 2f : 1f;
         Vector3 half = thin ? new Vector3(.416f, height * .5f - .012f, .068f) : Vector3.one * .488f;
+        if (foundation) half.y = DeckHalf - .004f;
         if (Vector3.Distance(view.transform.position, p) > reach + .8f) return false;
         Vector2 xz = new Vector2(p.x, p.z);
         if (world && (world.IsInsidePlainsBossArena(p.x, p.z) || world.InsideSwampTreeClearing(xz) ||
@@ -379,9 +526,146 @@ public sealed class GridBuilder : MonoBehaviour
         for (int i = 0; i < n; i++)
         {
             var c = overlaps[i];
-            if (c.GetComponentInParent<PlacedBuildingPiece>() || !Ground(c)) return false;
-            if (Physics.CheckBox(p + Vector3.up * .105f, half - Vector3.up * .105f, rot,
-                1 << c.gameObject.layer, QueryTriggerInteraction.Ignore)) return false;
+
+            if (c.GetComponentInParent<PlacedBuildingPiece>())
+                return false;
+
+            if (foundation) return false;
+            if (c is TerrainCollider terrain)
+            {
+                TerrainData data = terrain.terrainData;
+
+                Vector3 local = p - terrain.transform.position;
+
+                float terrainHeight =
+                    terrain.transform.position.y +
+                    data.GetInterpolatedHeight(
+                        Mathf.Clamp01(local.x / data.size.x),
+                        Mathf.Clamp01(local.z / data.size.z)
+                    );
+
+                float blockTop = p.y + height * 0.5f;
+
+                if (terrainHeight >= blockTop - 0.05f)
+                    return false;
+
+                continue;
+            }
+
+            if (!Ground(c))
+                return false;
+
+            if (Physics.CheckBox(
+                p + Vector3.up * .105f,
+                half - Vector3.up * .105f,
+                rot,
+                1 << c.gameObject.layer,
+                QueryTriggerInteraction.Ignore))
+                return false;
+        }
+
+        return true;
+    }
+
+    private bool RejectFoundation(string reason)
+    {
+        foundationError = reason;
+        return false;
+    }
+
+    private bool GroundBelow(Vector3 point, out float y)
+    {
+        float range = Mathf.Max(1f, maxLegLength) + 1f;
+        int count = Physics.RaycastNonAlloc(point + Vector3.up * range, Vector3.down,
+            groundHits, range * 2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        y = float.NegativeInfinity;
+        if (count == groundHits.Length) return false;
+        for (int i = 0; i < count; i++)
+        {
+            var h = groundHits[i];
+            if (!Ground(h.collider) || h.collider.GetComponentInParent<PlacedBuildingPiece>() ||
+                h.collider.transform.IsChildOf(playerRoot)) continue;
+            y = Mathf.Max(y, h.point.y);
+        }
+        return !float.IsNegativeInfinity(y);
+    }
+
+    private bool PlanFoundation(RaycastHit hit, PlacedBuildingPiece support, out Vector3 p)
+    {
+        p = hit.point;
+        bool locked = false;
+        if (support)
+        {
+            if (support.Kind != ItemType.WoodFoundation) return false;
+            Vector3 side = Mathf.Abs(hit.normal.y) > .7f ? Cardinal(hit.point - support.Centre) : Cardinal(hit.normal);
+            p = support.Centre + side;
+            locked = true;
+        }
+        else
+        {
+            if (!Ground(hit.collider)) return false;
+            p.x = Mathf.Round(p.x);
+            p.z = Mathf.Round(p.z);
+        }
+
+        // Check all four adjacent cells even when the ray lands on the ground.
+        Vector3 scan = new Vector3(1.01f, maxLegLength + 1f, 1.01f);
+        int nearby = Physics.OverlapBoxNonAlloc(p, scan, overlaps, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+        if (nearby == overlaps.Length) return RejectFoundation("Too many nearby objects");
+        for (int i = 0; i < nearby; i++)
+        {
+            var neighbour = overlaps[i].GetComponentInParent<PlacedBuildingPiece>();
+            if (!neighbour || neighbour.Kind != ItemType.WoodFoundation) continue;
+            Vector3 diff = neighbour.Centre - p;
+            float dx = Mathf.Abs(diff.x), dz = Mathf.Abs(diff.z);
+            if (dx < .02f && dz < .02f) return RejectFoundation("Already a foundation here");
+            if (!((dx < .02f && Mathf.Abs(dz - 1f) < .02f) || (dz < .02f && Mathf.Abs(dx - 1f) < .02f))) continue;
+            if (locked && Mathf.Abs(diff.y) > .015f)
+                return RejectFoundation("Adjacent foundations have different heights");
+            p.y = neighbour.Centre.y;
+            locked = true;
+        }
+
+        float highest = float.NegativeInfinity;
+        for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+            {
+                if (!GroundBelow(p + new Vector3(.499f * x, 0, .499f * z), out float y))
+                    return RejectFoundation("Ground missing under the deck");
+                highest = Mathf.Max(highest, y);
+            }
+        for (int i = 0; i < 4; i++)
+        {
+            if (!woodFoundation.transform.Find(legs[i]))
+                return RejectFoundation("Missing " + legs[i] + " on WoodFoundation");
+            if (!GroundBelow(p + corners[i], out float foot))
+                return RejectFoundation("A leg cannot reach ground");
+            lengths[i] = foot;
+            highest = Mathf.Max(highest, foot);
+        }
+
+        if (!locked) p.y = highest + DeckHalf + .06f + extraLift;
+        float bottom = p.y - DeckHalf;
+        if (bottom < highest + .01f)
+            return RejectFoundation("Ground too high. Start the first deck uphill");
+        for (int i = 0; i < 4; i++)
+        {
+            float length = bottom - lengths[i] + Embed;
+            lengths[i] = length;
+            if (length > maxLegLength)
+                return RejectFoundation($"Leg needs {length:F1} m. Increase Max Leg Length");
+            Vector3 mid = p + corners[i] - Vector3.up * (DeckHalf + length * .5f);
+            Vector3 half = new Vector3(.059f, length * .5f - .002f, .059f);
+            if (noBuildZones.value != 0 && Physics.CheckBox(mid, half, Quaternion.identity, noBuildZones,
+                QueryTriggerInteraction.Collide)) return RejectFoundation("Protected area");
+            int count = Physics.OverlapBoxNonAlloc(mid, half, overlaps, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+            if (count == overlaps.Length) return RejectFoundation("Leg obstructed");
+            for (int j = 0; j < count; j++)
+            {
+                var c = overlaps[j];
+                if (!Ground(c) || c.GetComponentInParent<PlacedBuildingPiece>() ||
+                    c.transform.IsChildOf(playerRoot)) return RejectFoundation("Leg blocked by " + c.name);
+            }
         }
         return true;
     }
@@ -394,63 +678,207 @@ public sealed class GridBuilder : MonoBehaviour
 
     private void LateUpdate()
     {
-        var mouse = Mouse.current;
-        if (!view) view = Camera.main;
-        if (!view || !view.isActiveAndEnabled || !hotbar || !hotbar.Inventory || mouse == null ||
-            Cursor.lockState != CursorLockMode.Locked || Time.timeScale <= 0f ||
-            (streamer && (streamer.IsInsideCave || !streamer.WorldReady)) || !Aim(out var hit))
+        if (furnacePanel && furnacePanel.BlocksBuilding)
         {
+            ResetBreak();
+            mining = null;
+            return;
+        }
+        var mouse = Mouse.current;
+
+        if (!view) view = Camera.main;
+
+        if (!view || !view.isActiveAndEnabled ||
+            !hotbar || !hotbar.Inventory ||
+            mouse == null ||
+            Cursor.lockState != CursorLockMode.Locked ||
+            Time.timeScale <= 0f ||
+            (streamer && (streamer.IsInsideCave || !streamer.WorldReady)) ||
+            !Aim(out var hit))
+        {
+            mining = null;
             ResetBreak();
             return;
         }
-        var piece = hit.collider.GetComponentInParent<PlacedBuildingPiece>();
+
+        var piece = hit.collider
+            .GetComponentInParent<PlacedBuildingPiece>();
+
         ItemStack held = hotbar.SelectedStack;
-        if (piece && mouse.leftButton.isPressed && (held.IsEmpty || HoldingPiece))
+
+        RockDeposit deposit = piece ? null : hit.collider.GetComponentInParent<RockDeposit>();
+        if (!deposit || !mouse.leftButton.isPressed || !held.IsEmpty) mining = null;
+        else
         {
-            DrawTarget(piece);
-            if (breaking != piece) { breaking = piece; progress = 0f; }
-            progress += Time.deltaTime;
-            if (progress >= breakSeconds)
+            ResetBreak();
+            if (mining != deposit) { mining = deposit; miningTime = 0; }
+            miningTime += Time.deltaTime;
+            if (miningTime >= breakSeconds)
             {
-                bool drop = !hotbar.Inventory.TryAddItem(piece.Kind);
-                doors.Remove(piece);
-                piece.gameObject.SetActive(false);
-                Destroy(piece.gameObject);
-                if (drop) WorldPickup.DropNear(piece.Kind, hit.point, .15f, .4f);
-                ResetBreak();
+                deposit.Collect(hotbar.Inventory);
+                mining = null;
             }
             return;
         }
+        if (piece && piece.Kind == ItemType.Furnace)
+        {
+            var station = piece.GetComponent<FurnaceStation>();
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                ResetBreak();
+                if (station && furnacePanel) furnacePanel.Open(station, hotbar.Inventory);
+                else PromptUI.Show("Check Furnace Panel and Furnace Station");
+                return;
+            }
+            if (station && station.HasItems && mouse.leftButton.isPressed)
+            {
+                ResetBreak();
+                if (mouse.leftButton.wasPressedThisFrame) PromptUI.Show("Empty the furnace first");
+                return;
+            }
+        }
+
+        bool placingDeck = HoldingPiece && held.type == ItemType.WoodFoundation;
+        if (placingDeck && Keyboard.current != null && Keyboard.current.shiftKey.isPressed)
+        {
+            float wheel = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(wheel) > .1f)
+                extraLift = Mathf.Clamp(extraLift + Mathf.Sign(wheel) * .25f, 0f, Mathf.Max(0f, maxLegLength - .15f));
+        }
+        if (piece && (!placingDeck || mouse.leftButton.isPressed))
+        {
+            DrawTarget(piece, hit);
+        }
+
+        if (piece && mouse.leftButton.isPressed &&
+            (held.IsEmpty || HoldingPiece))
+        {
+            if (breaking != piece)
+            {
+                breaking = piece;
+                progress = 0f;
+            }
+
+            progress += Time.deltaTime;
+
+            if (progress >= breakSeconds)
+            {
+                bool drop = !hotbar.Inventory.TryAddItem(piece.Kind);
+
+                doors.Remove(piece);
+
+                piece.gameObject.SetActive(false);
+                Destroy(piece.gameObject);
+
+                if (drop)
+                {
+                    WorldPickup.DropNear(
+                        piece.Kind,
+                        hit.point,
+                        0.15f,
+                        0.4f
+                    );
+                }
+
+                ResetBreak();
+            }
+
+            return;
+        }
+
         ResetBreak();
+
         if (piece && piece.IsDoor)
         {
-            DrawTarget(piece);
-            if (mouse.rightButton.wasPressedThisFrame) piece.Toggle(view.transform.position);
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                piece.Toggle(view.transform.position);
+            }
+
             return;
         }
-        if (!HoldingPiece)
-        {
-            if (piece && held.IsEmpty) DrawTarget(piece);
-            return;
-        }
+
+        if (!HoldingPiece) return;
+
         var prefab = Model(held.type);
-        if (!prefab || !Snap(hit, piece, held.type, out var p, out var rotation)) return;
-        bool valid = Allowed(p, rotation, held.type);
-        if (held.type == ItemType.WoodDoor && !prefab.transform.Find("Hinge")) valid = false;
-        if (!valid || !mouse.rightButton.wasPressedThisFrame)
+
+        foundationError = null;
+        if (!prefab || !Snap(hit, piece, held.type, out var p, out var rotation))
         {
-            if (outlineTargetInstead && piece) DrawTarget(piece);
-            else if (valid) Draw(held.type, p, rotation);
+            if (placingDeck && mouse.rightButton.wasPressedThisFrame)
+                PromptUI.Show(!prefab ? "Assign Wood Foundation on Grid Builder" :
+                    foundationError ?? "Aim at the ground or another foundation");
             return;
         }
+
+        bool valid = Allowed(p, rotation, held.type);
+
+        if (held.type == ItemType.WoodDoor &&
+            !prefab.transform.Find("Hinge"))
+            valid = false;
+
+        if (placingDeck)
+        {
+            DrawSquare(p + Vector3.up * (DeckHalf + .004f), Vector3.up, true);
+            if (!valid && mouse.rightButton.wasPressedThisFrame)
+                PromptUI.Show("Deck blocked, protected or out of reach");
+        }
+        else if (!piece)
+        {
+            float halfHeight =
+                held.type == ItemType.WoodDoor ? 1f : 0.5f;
+
+            Vector3 groundCentre =
+                p - Vector3.up * halfHeight;
+
+            DrawSquare(
+                groundCentre + Vector3.up * 0.04f,
+                Vector3.up
+            );
+        }
+
+        if (!valid || !mouse.rightButton.wasPressedThisFrame)
+            return;
+
         var obj = Instantiate(prefab, p, rotation);
+
+        if (placingDeck)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                Transform leg = obj.transform.Find(legs[i]);
+                leg.localPosition = corners[i] - Vector3.up * (DeckHalf + lengths[i] * .5f);
+                leg.localScale = new Vector3(.12f, lengths[i], .12f);
+            }
+        }
+        if (held.type == ItemType.Furnace && !obj.GetComponent<FurnaceStation>())
+            obj.AddComponent<FurnaceStation>();
         var marker = obj.AddComponent<PlacedBuildingPiece>();
+
         marker.Setup(held.type);
-        if (!hotbar.Inventory.TryConsumeSlot(hotbar.SelectedIndex, held.type))
+
+        if (!hotbar.Inventory.TryConsumeSlot(
+            hotbar.SelectedIndex, held.type))
         {
             Destroy(obj);
             return;
         }
-        if (marker.IsDoor) doors.Add(marker);
+
+        if (marker.IsDoor)
+        {
+            for (int i = doors.Count - 1; i >= 0; i--)
+            {
+                if (!doors[i])
+                {
+                    doors.RemoveAt(i);
+                    continue;
+                }
+
+                if (marker.TryPairWith(doors[i]))
+                    break;
+            }
+
+            doors.Add(marker);
+        }
     }
 }

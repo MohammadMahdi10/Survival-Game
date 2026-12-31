@@ -105,6 +105,10 @@ public class CraftingRecipe
                 ItemStack cell = grid[(originRow + r) * size + originCol + c];
 
                 if (expected == null) { if (!cell.IsEmpty) return false; }
+                else if (result == ItemType.Furnace)
+                {
+                    if (cell.IsEmpty || !FurnaceStation.IsStone(cell.type)) return false;
+                }
                 else if (cell.IsEmpty || cell.type != expected.Value) return false;
             }
         return true;

@@ -31,11 +31,26 @@ public class Hotbar : MonoBehaviour
         }
 
         var mouse = Mouse.current;
+
         if (mouse != null)
         {
+            bool adjustingFoundation =
+                Keyboard.current != null &&
+                Keyboard.current.shiftKey.isPressed &&
+                Inventory != null &&
+                !SelectedStack.IsEmpty &&
+                SelectedStack.type == ItemType.WoodFoundation;
+
+            if (adjustingFoundation)
+                return;
+
             float scroll = mouse.scroll.ReadValue().y;
-            if (scroll > 0.1f) Select(SelectedIndex - 1);
-            else if (scroll < -0.1f) Select(SelectedIndex + 1);
+
+            if (scroll > 0.1f)
+                Select(SelectedIndex - 1);
+
+            else if (scroll < -0.1f)
+                Select(SelectedIndex + 1);
         }
     }
 

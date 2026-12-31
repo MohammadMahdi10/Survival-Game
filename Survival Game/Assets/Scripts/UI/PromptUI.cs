@@ -1,134 +1,400 @@
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
-/// Shows short on-screen messages (e.g. what was picked up) that fade out.
-/// Uses a static instance so any script can report feedback with one call,
-/// without every system needing its own reference to the UI.
-/// Show() displays a message instantly; ShowTypewriter() reveals it letter by letter.
+/// Displays stacked notifications and animated typewriter messages.
+/// Supports pickups, building feedback and interactive dialogue.
 public class PromptUI : MonoBehaviour
 {
     public static PromptUI Instance { get; private set; }
 
+    [Header("General Settings")]
     [SerializeField] private TMP_Text text;
     [SerializeField] private float showTime = 2f;
     [SerializeField] private float fadeTime = 0.5f;
 
     [Header("Typewriter")]
-    [Tooltip("Seconds between each revealed character (0.03 - 0.05 feels right).")]
+    [Tooltip("Seconds between each revealed character.")]
     [SerializeField] private float typewriterCharDelay = 0.04f;
-    [Tooltip("How long the finished message stays before it fades.")]
+
+    [Tooltip("How long the completed message remains visible.")]
     [SerializeField] private float typewriterHoldTime = 2.5f;
 
+    private const int MaxToasts = 4;
+    private const float BaseY = 160f;
+    private const float Height = 42f;
+    private const float Spacing = 48f;
     private const int ShowAllCharacters = 99999;
 
-    private float timer;
     private Coroutine typing;
     private string typingMessage;
     private bool typewriterActive;
+    private float typewriterTimer;
 
+    private Toast typewriterToast;
+
+    private class Toast
+    {
+        public string message;
+        public RectTransform rect;
+        public CanvasGroup group;
+        public TMP_Text label;
+        public float timer;
+    }
+
+    private readonly List<Toast> toasts = new();
+
+    private RectTransform root;
+
+    /// Registers the shared prompt system.
     private void Awake()
     {
         Instance = this;
-        text.alpha = 0f;
+
+        if (text != null)
+        {
+            text.alpha = 0f;
+            text.enabled = false;
+        }
+
+        root = (RectTransform)transform;
     }
 
-    /// Displays a message, replacing any message already showing,
-    /// so quick repeated pickups don't stack messages on screen.
+    private void OnDestroy()
+    {
+        if (Instance == this)
+            Instance = null;
+    }
+
+    private void OnDisable()
+    {
+        EndTypewriterMessage();
+
+        for (int i = toasts.Count - 1; i >= 0; i--)
+            Remove(i);
+    }
+
+    /// Displays ordinary notifications.
+    /// Multiple lines are displayed as individual notifications.
     public static void Show(string message)
     {
-        // Feedback is optional: if the UI is missing, gameplay should carry on.
-        if (Instance == null) return;
+        if (Instance == null ||
+            !Instance.isActiveAndEnabled ||
+            string.IsNullOrWhiteSpace(message))
+            return;
 
-        Instance.StopTypewriter();   // a normal message cancels any typewriter message
-        Instance.text.maxVisibleCharacters = ShowAllCharacters;
-        Instance.text.text = message;
-        Instance.timer = Instance.showTime + Instance.fadeTime;
-        Instance.text.alpha = 1f;
+        foreach (string line in message.Split('\n'))
+        {
+            if (!string.IsNullOrWhiteSpace(line))
+                Instance.Add(line.Trim());
+        }
     }
 
-    /// Types the message out one character at a time, holds it, then fades it.
-    /// Calling it again with a different message restarts cleanly (only one
-    /// typewriter coroutine ever runs). Calling it again with the SAME message
-    /// while it is still being typed does nothing, so spamming the key can't glitch it.
-    /// Pass charDelay to override the Inspector value.
-    public static void ShowTypewriter(string message, float charDelay = -1f)
+    /// Displays an animated typewriter message.
+    public static void ShowTypewriter(
+        string message,
+        float charDelay = -1f)
     {
-        if (Instance == null)
-        {
-            Debug.LogWarning("PromptUI: no active PromptUI in the scene, so the message was not shown.");
+        if (Instance == null ||
+            !Instance.isActiveAndEnabled ||
+            string.IsNullOrWhiteSpace(message))
             return;
-        }
+
         Instance.BeginTypewriter(message, charDelay);
     }
 
-    /// Clears a typewriter message straight away (e.g. the player walked away).
-    /// Does nothing if a normal Show() message has replaced it, so pickup
-    /// messages are never wiped by mistake.
+    /// Immediately removes the active typewriter message.
+    /// Ordinary notifications remain unaffected.
     public static void HideTypewriter()
     {
         if (Instance == null) return;
+
         Instance.EndTypewriterMessage();
     }
 
-    private void BeginTypewriter(string message, float charDelay)
+    /// Adds a notification or refreshes an existing one.
+    private void Add(string message)
     {
-        if (typing != null && typingMessage == message) return;
+        float life = showTime + fadeTime;
 
-        StopTypewriter();   // never run two typewriter coroutines at once
-        typingMessage = message;
-        typewriterActive = true;
-        typing = StartCoroutine(TypewriterRoutine(message, charDelay >= 0f ? charDelay : typewriterCharDelay));
+        foreach (var existing in toasts)
+        {
+            if (existing.message != message)
+                continue;
+
+            existing.timer = life;
+            existing.group.alpha = 1f;
+
+            return;
+        }
+
+        if (toasts.Count >= MaxToasts)
+            Remove(0);
+
+        Toast toast = Build(message);
+
+        toast.timer = life;
+
+        toasts.Add(toast);
+
+        UpdatePositions();
     }
 
-    private IEnumerator TypewriterRoutine(string message, float charDelay)
+    /// Removes an expired notification.
+    private void Remove(int index)
     {
-        timer = 0f;                       // stops Update() fading while we type
-        text.text = message;
-        text.maxVisibleCharacters = 0;
-        text.alpha = 1f;
-        text.ForceMeshUpdate();
-        int total = text.textInfo.characterCount;   // ignores rich-text tags
+        if (index < 0 || index >= toasts.Count)
+            return;
+
+        if (toasts[index].rect != null)
+        {
+            toasts[index].rect.gameObject.SetActive(false);
+            Destroy(toasts[index].rect.gameObject);
+        }
+
+        toasts.RemoveAt(index);
+    }
+
+    /// Creates a themed notification panel.
+    private Toast Build(string message)
+    {
+        var rect = UITheme.MakeImage(
+            root,
+            "Toast",
+            null,
+            UITheme.PanelFill
+        ).rectTransform;
+
+        var group = rect.gameObject.AddComponent<CanvasGroup>();
+
+        group.blocksRaycasts = false;
+        group.interactable = false;
+        group.alpha = 1f;
+
+        UITheme.AddBorder(
+            rect,
+            UITheme.SlotBorderWidth,
+            UITheme.PanelBorder
+        );
+
+        var label = UITheme.MakeText(
+            rect,
+            "Label",
+            24f,
+            UITheme.TextPrimary,
+            TextAlignmentOptions.Center
+        );
+
+        label.text = message;
+        label.richText = true;
+        label.raycastTarget = false;
+
+        UITheme.Stretch(label.rectTransform);
+
+        float width =
+            label.GetPreferredValues(message).x + 32f;
+
+        float height = Mathf.Max(
+            Height,
+            label.GetPreferredValues(message).y + 12f
+        );
+
+        UITheme.Anchor(
+            rect,
+            new Vector2(0.5f, 0f),
+            new Vector2(0.5f, 0f),
+            new Vector2(0f, BaseY),
+            new Vector2(width, height)
+        );
+
+        return new Toast
+        {
+            message = message,
+            rect = rect,
+            group = group,
+            label = label
+        };
+    }
+
+    /// Starts a new typewriter message.
+    private void BeginTypewriter(
+        string message,
+        float charDelay)
+    {
+        if (typing != null && typingMessage == message)
+            return;
+
+        EndTypewriterMessage();
+
+        typingMessage = message;
+        typewriterActive = true;
+        typewriterTimer = 0f;
+
+        typewriterToast = Build(message);
+
+        typewriterToast.rect.gameObject.name =
+            "TypewriterToast";
+
+        typewriterToast.label.maxVisibleCharacters = 0;
+
+        UpdatePositions();
+
+        float delay = charDelay >= 0f
+            ? charDelay
+            : typewriterCharDelay;
+
+        typing = StartCoroutine(
+            TypewriterRoutine(delay)
+        );
+    }
+
+    /// Reveals characters individually using unscaled time.
+    private IEnumerator TypewriterRoutine(float charDelay)
+    {
+        TMP_Text label = typewriterToast.label;
+
+        label.maxVisibleCharacters = 0;
+        label.ForceMeshUpdate();
+
+        int total = label.textInfo.characterCount;
+
+        // Ensure the coroutine reference is assigned before completion.
+        yield return null;
 
         for (int i = 1; i <= total; i++)
         {
-            text.maxVisibleCharacters = i;
-            // Realtime so it still types while the game is paused.
-            yield return new WaitForSecondsRealtime(charDelay);
+            if (label == null)
+                yield break;
+
+            label.maxVisibleCharacters = i;
+
+            if (charDelay > 0f && i < total)
+            {
+                yield return new WaitForSecondsRealtime(
+                    charDelay
+                );
+            }
         }
 
-        text.maxVisibleCharacters = ShowAllCharacters;
+        label.maxVisibleCharacters = ShowAllCharacters;
+
         typing = null;
         typingMessage = null;
-        timer = typewriterHoldTime + fadeTime;   // hand over to the normal fade-out
+
+        typewriterTimer =
+            typewriterHoldTime + fadeTime;
     }
 
+    /// Stops the current typing animation.
     private void StopTypewriter()
     {
-        if (typing != null) StopCoroutine(typing);
+        if (typing != null)
+            StopCoroutine(typing);
+
         typing = null;
         typingMessage = null;
         typewriterActive = false;
+        typewriterTimer = 0f;
     }
 
+    /// Removes the typewriter panel.
     private void EndTypewriterMessage()
     {
-        if (!typewriterActive) return;
-
         StopTypewriter();
-        timer = 0f;
-        text.alpha = 0f;
-        text.text = "";
-        text.maxVisibleCharacters = ShowAllCharacters;
+
+        if (typewriterToast != null)
+        {
+            if (typewriterToast.rect != null)
+            {
+                typewriterToast.rect.gameObject.SetActive(false);
+
+                Destroy(
+                    typewriterToast.rect.gameObject
+                );
+            }
+
+            typewriterToast = null;
+        }
     }
 
-    /// Fades the message out over the last part of its display time.
-    /// Uses unscaled time so messages still fade while the game is paused.
+    /// Positions notifications above the hotbar.
+    /// Typewriter dialogue appears above ordinary notifications.
+    private void UpdatePositions()
+    {
+        float currentY = BaseY;
+
+        for (int i = toasts.Count - 1; i >= 0; i--)
+        {
+            Toast toast = toasts[i];
+
+            if (toast.rect == null)
+                continue;
+
+            toast.rect.anchoredPosition =
+                new Vector2(0f, currentY);
+
+            currentY += Mathf.Max(
+                Spacing,
+                toast.rect.sizeDelta.y + 6f
+            );
+        }
+
+        if (typewriterToast != null &&
+            typewriterToast.rect != null)
+        {
+            typewriterToast.rect.anchoredPosition =
+                new Vector2(0f, currentY);
+        }
+    }
+
+    /// Returns the appropriate fade opacity.
+    private float GetFadeAlpha(float remaining)
+    {
+        if (fadeTime <= 0f)
+            return remaining > 0f ? 1f : 0f;
+
+        return Mathf.Clamp01(
+            remaining / fadeTime
+        );
+    }
+
+    /// Handles notification lifetime, fading and positioning.
     private void Update()
     {
-        if (timer <= 0f) return;
+        for (int i = toasts.Count - 1; i >= 0; i--)
+        {
+            Toast toast = toasts[i];
 
-        timer -= Time.unscaledDeltaTime;
-        text.alpha = Mathf.Clamp01(timer / fadeTime);
+            toast.timer -= Time.unscaledDeltaTime;
+
+            if (toast.timer <= 0f)
+            {
+                Remove(i);
+                continue;
+            }
+
+            toast.group.alpha =
+                GetFadeAlpha(toast.timer);
+        }
+
+        if (typewriterActive &&
+            typewriterToast != null &&
+            typing == null)
+        {
+            typewriterTimer -= Time.unscaledDeltaTime;
+
+            if (typewriterTimer <= 0f)
+            {
+                EndTypewriterMessage();
+            }
+            else
+            {
+                typewriterToast.group.alpha =
+                    GetFadeAlpha(typewriterTimer);
+            }
+        }
+
+        UpdatePositions();
     }
 }
