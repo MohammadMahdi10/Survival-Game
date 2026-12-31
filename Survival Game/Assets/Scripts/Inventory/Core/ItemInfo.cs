@@ -12,6 +12,12 @@ public static class ItemInfo
         [ItemType.WoodStairs] = new Color(.87f, .69f, .45f),
         [ItemType.WoodDoor] = new Color(.44f, .28f, .19f),
         [ItemType.GlassBlock] = new Color(.67f, .9f, .97f),
+        [ItemType.WoodFoundation] = new Color(.59f, .38f, .22f),
+        [ItemType.IceStone] = new Color(.62f, .82f, .94f),
+        [ItemType.SwampStone] = new Color(.31f, .39f, .23f),
+        [ItemType.Furnace] = new Color(.34f, .30f, .27f),
+        [ItemType.Sand] = new Color(.91f, .78f, .49f),
+        [ItemType.CookedMutton] = new Color(.52f, .23f, .13f),
         [ItemType.Wood] = new Color(0.55f, 0.35f, 0.2f),
         [ItemType.BasicSword] = new Color(0.75f, 0.8f, 0.85f),
         [ItemType.FireSword] = new Color(0.9f, 0.4f, 0.2f),
@@ -23,10 +29,16 @@ public static class ItemInfo
 
     private static readonly Dictionary<ItemType, string> names = new()
     {
-        [ItemType.DesertStone] = "Desert Stone",
-        [ItemType.PlainsStone] = "Plains Stone",
-        [ItemType.Wood] = "Wood",
-        [ItemType.WoodBlock] = "Wood Block",
+        [ItemType.DesertStone] = "Desert Rock",
+        [ItemType.PlainsStone] = "Plains Rock",
+        [ItemType.WoodFoundation] = "Wooden Foundation",
+        [ItemType.IceStone] = "Ice Rock",
+        [ItemType.SwampStone] = "Swamp Rock",
+        [ItemType.Furnace] = "Furnace",
+        [ItemType.Sand] = "Sand",
+        [ItemType.CookedMutton] = "Cooked Mutton",
+        [ItemType.Wood] = "Log",
+        [ItemType.WoodBlock] = "Wood Planks",
         [ItemType.WoodWall] = "Wood Wall",
         [ItemType.WoodStairs] = "Wood Stairs",
         [ItemType.WoodDoor] = "Wood Door",
@@ -40,8 +52,13 @@ public static class ItemInfo
     };
 
     public static bool IsBuildingPiece(ItemType item)
-        => item == ItemType.WoodBlock || item == ItemType.WoodStairs ||
-           item == ItemType.WoodWall || item == ItemType.WoodDoor || item == ItemType.GlassBlock;
+        => item == ItemType.Furnace || item == ItemType.WoodFoundation ||
+           item == ItemType.Wood ||
+           item == ItemType.WoodBlock ||
+           item == ItemType.WoodStairs ||
+           item == ItemType.WoodWall ||
+           item == ItemType.WoodDoor ||
+           item == ItemType.GlassBlock;
 
     public static bool IsEquippable(ItemType item)
         => item == ItemType.BasicSword ||

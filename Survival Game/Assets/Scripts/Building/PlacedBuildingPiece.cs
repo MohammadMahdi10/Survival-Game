@@ -3,54 +3,241 @@ using UnityEngine;
 public sealed class PlacedBuildingPiece : MonoBehaviour
 {
     public ItemType Kind { get; private set; }
-    public bool Thin => Kind == ItemType.WoodWall || Kind == ItemType.WoodDoor;
+
+    public bool Thin =>
+        Kind == ItemType.WoodWall ||
+        Kind == ItemType.WoodDoor;
+
     public bool IsDoor => Kind == ItemType.WoodDoor;
+
     public float Height => IsDoor ? 2f : 1f;
+
     public Vector3 Centre => transform.position;
+
     private Transform hinge;
+
     private bool open;
-    private float target;
+    private Quaternion closedRotation;
+    private Quaternion targetRotation;
+
+    private Vector3 panelOffset;
+    private PlacedBuildingPiece pairedDoor;
+
+    private const float DoorSpeed = 650f;
+
+    public Vector3 PanelCentre =>
+        hinge ? hinge.TransformPoint(panelOffset) : Centre;
+
+    public Vector3 PanelNormal =>
+        hinge ? hinge.forward : transform.forward;
 
     public void Setup(ItemType kind)
     {
         Kind = kind;
-        if (IsDoor) hinge = transform.Find("Hinge");
         enabled = false;
+
+        if (!IsDoor) return;
+
+        hinge = transform.Find("Hinge");
+
+        if (!hinge)
+        {
+            Debug.LogError("Door is missing its Hinge.", this);
+            return;
+        }
+
+        closedRotation = hinge.localRotation;
+        targetRotation = closedRotation;
+
+        panelOffset = hinge.InverseTransformPoint(Centre);
+
+        open = false;
+    }
+
+    public bool TryPairWith(PlacedBuildingPiece other)
+    {
+        if (!other || other == this) return false;
+
+        if (!IsDoor || !other.IsDoor) return false;
+
+        if (!hinge || !other.hinge) return false;
+
+        if (pairedDoor || other.pairedDoor) return false;
+
+        if (open || other.open || enabled || other.enabled)
+            return false;
+
+        Vector3 difference = other.Centre - Centre;
+
+        if (Mathf.Abs(difference.y) > 0.05f)
+            return false;
+
+        float alignment = Mathf.Abs(
+            Vector3.Dot(
+                transform.forward,
+                other.transform.forward
+            )
+        );
+
+        if (alignment < 0.99f)
+            return false;
+
+        float sideways = Vector3.Dot(
+            difference,
+            transform.right
+        );
+
+        float depth = Vector3.Dot(
+            difference,
+            transform.forward
+        );
+
+        if (Mathf.Abs(Mathf.Abs(sideways) - 1f) > 0.05f)
+            return false;
+
+        if (Mathf.Abs(depth) > 0.05f)
+            return false;
+
+        pairedDoor = other;
+        other.pairedDoor = this;
+
+        SetOutsideHinge(other.Centre);
+        other.SetOutsideHinge(Centre);
+
+        return true;
+    }
+
+    private void SetOutsideHinge(Vector3 neighbourCentre)
+    {
+        Vector3 towardsNeighbour =
+            neighbourCentre - Centre;
+
+        Vector3 towardsHinge =
+            hinge.position - Centre;
+
+        if (Vector3.Dot(towardsNeighbour, towardsHinge) > 0f)
+        {
+            transform.Rotate(
+                0f,
+                180f,
+                0f,
+                Space.Self
+            );
+        }
+
+        closedRotation = hinge.localRotation;
+        targetRotation = closedRotation;
+
+        panelOffset = hinge.InverseTransformPoint(Centre);
+    }
+
+    private void OnDestroy()
+    {
+        if (pairedDoor)
+            pairedDoor.pairedDoor = null;
     }
 
     public void Toggle(Vector3 eye)
     {
-        if (!hinge || enabled) return;
-        float swing = transform.InverseTransformPoint(eye).z > 0f ? 90f : -90f;
-        float desired = open ? 0f : swing;
+        if (!hinge) return;
+
+        float playerSide =
+            Mathf.Sign(transform.InverseTransformPoint(eye).z);
+
+        float hingeSide =
+            Mathf.Sign(panelOffset.x);
+
+        float angle = 90f * playerSide * hingeSide;
+
+        Quaternion desired = open
+            ? closedRotation
+            : closedRotation * Quaternion.Euler(0f, angle, 0f);
+
         if (!Clear(desired))
         {
-            if (open || !Clear(-desired)) return;
-            desired = -desired;
+            desired = closedRotation *
+                Quaternion.Euler(0f, -angle, 0f);
+
+            if (open || !Clear(desired))
+            {
+                PromptUI.Show("Door blocked");
+                return;
+            }
         }
+
         open = !open;
-        target = desired;
+        targetRotation = desired;
+
         enabled = true;
     }
 
-    private bool Clear(float angle)
+    private bool Clear(Quaternion destination)
     {
-        for (int i=1;i<=9;i++)
+        for (int i = 1; i <= 9; i++)
         {
-            Quaternion turn = transform.rotation * Quaternion.Slerp(hinge.localRotation,
-                Quaternion.Euler(0,angle,0),i/9f);
-            Vector3 centre = hinge.position + turn * Vector3.right * .5f;
-            foreach (Collider c in Physics.OverlapBox(centre+Vector3.up*.095f,new Vector3(.415f,.88f,.065f),
-                turn, ~0, QueryTriggerInteraction.Ignore))
-                if (!c.transform.IsChildOf(transform)) return false;
+            Quaternion rotation = transform.rotation *
+                Quaternion.Slerp(
+                    hinge.localRotation,
+                    destination,
+                    i / 9f
+                );
+
+            Vector3 centre = hinge.position +
+                rotation * Vector3.Scale(panelOffset, hinge.lossyScale);
+
+            Collider[] obstacles = Physics.OverlapBox(
+                centre + Vector3.up * 0.045f,
+                new Vector3(0.405f, 0.925f, 0.061f),
+                rotation,
+                ~0,
+                QueryTriggerInteraction.Ignore
+            );
+
+            foreach (Collider obstacle in obstacles)
+            {
+                if (obstacle.transform.IsChildOf(transform))
+                    continue;
+
+                if (pairedDoor &&
+                    obstacle.transform.IsChildOf(pairedDoor.transform))
+                    continue;
+
+                Debug.LogWarning(
+                    $"DOOR BLOCKED BY: {obstacle.gameObject.name} | " +
+                    $"Collider: {obstacle.GetType().Name} | " +
+                    $"Layer: {LayerMask.LayerToName(obstacle.gameObject.layer)} | " +
+                    $"Root: {obstacle.transform.root.name} | " +
+                    $"Paired: {pairedDoor != null}",
+                    obstacle
+                );
+
+                return false;
+            }
         }
+
         return true;
     }
 
     private void Update()
     {
-        var goal = Quaternion.Euler(0,target,0);
-        hinge.localRotation = Quaternion.RotateTowards(hinge.localRotation,goal,360f*Time.deltaTime);
-        if (hinge.localRotation == goal) enabled = false;
+        if (!hinge)
+        {
+            enabled = false;
+            return;
+        }
+
+        hinge.localRotation = Quaternion.RotateTowards(
+            hinge.localRotation,
+            targetRotation,
+            DoorSpeed * Time.deltaTime
+        );
+
+        if (Quaternion.Angle(
+            hinge.localRotation,
+            targetRotation) < 0.01f)
+        {
+            hinge.localRotation = targetRotation;
+            enabled = false;
+        }
     }
 }

@@ -17,5 +17,11 @@ public enum ItemType
     WoodWall,
     WoodStairs,
     WoodDoor,
-    GlassBlock
+    GlassBlock,
+    WoodFoundation,
+    IceStone,
+    SwampStone,
+    Furnace,
+    Sand,
+    CookedMutton
 }

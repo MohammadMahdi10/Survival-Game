@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 public class DayNightManager : MonoBehaviour
 {
     [Header("Time Settings")]
-    public float dayDurationInSeconds = 120f;
+    public float dayDurationInSeconds = 1200f;
 
     [Range(0f, 24f)]
     public float currentTimeOfDay = 8f;
