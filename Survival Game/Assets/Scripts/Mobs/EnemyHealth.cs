@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,7 +12,6 @@ public enum BiomeType
 
 public class EnemyHealth : MonoBehaviour
 {
-
     [Header("Biome Type")]
     public BiomeType biomeType = BiomeType.Ice;
 
@@ -37,6 +37,15 @@ public class EnemyHealth : MonoBehaviour
     private Canvas barCanvas;
     private Transform playerTransform;
 
+    [Header("Hit Flash")]
+    public bool flashOnHit = true;
+    public Color flashColor = new Color(1f, 0.3f, 0.3f, 1f);
+    public float flashDuration = 0.3f;
+
+    private Renderer[] meshRenderers;
+    private MaterialPropertyBlock flashBlock;
+    private Coroutine flashCoroutine;
+
     [Header("Quest Settings")]
     public bool isMiniBoss;
     public bool isFinalBoss;
@@ -50,6 +59,7 @@ public class EnemyHealth : MonoBehaviour
 
     public float CurrentHealth => currentHealth;
     public float MaxHealth => maxHealth;
+
     void Start()
     {
         baseHealth = maxHealth;
@@ -81,6 +91,10 @@ public class EnemyHealth : MonoBehaviour
         GameObject p = GameObject.FindWithTag("Player");
         if (p != null) playerTransform = p.transform;
         else if (Camera.main != null) playerTransform = Camera.main.transform;
+
+        // Cache all mesh/skinned mesh renderers on this enemy (ignores UI canvases)
+        meshRenderers = GetComponentsInChildren<Renderer>(true);
+        flashBlock = new MaterialPropertyBlock();
 
         UpdateHealthUI();
     }
@@ -118,7 +132,7 @@ public class EnemyHealth : MonoBehaviour
         bool inRange = playerTransform == null ||
             (playerTransform.position - transform.position).sqrMagnitude <= healthBarShowDistance * healthBarShowDistance;
 
-        barCanvas.enabled = isDamaged && inRange;
+        barCanvas.enabled = isDamaged && inRange && currentHealth > 0f;
     }
 
     void UpdateHealthUI()
@@ -142,6 +156,7 @@ public class EnemyHealth : MonoBehaviour
         }
 
         currentHealth -= finalDamage;
+        TriggerHitFlash();
 
         if (TryGetComponent<CrownBoss>(out var crown) &&
            crown.AfterDamage(
@@ -179,28 +194,86 @@ public class EnemyHealth : MonoBehaviour
         }
     }
 
-    void Die() {
+    private void TriggerHitFlash()
+    {
+        if (!flashOnHit || meshRenderers == null || meshRenderers.Length == 0 || !gameObject.activeInHierarchy)
+            return;
 
+        if (flashCoroutine != null)
+            StopCoroutine(flashCoroutine);
+
+        flashCoroutine = StartCoroutine(HitFlashRoutine());
+    }
+
+    private IEnumerator HitFlashRoutine()
+    {
+        SetFlashColor(true);
+        yield return new WaitForSeconds(flashDuration);
+        SetFlashColor(false);
+        flashCoroutine = null;
+    }
+
+    private void SetFlashColor(bool active)
+    {
+        if (meshRenderers == null) return;
+
+        for (int i = 0; i < meshRenderers.Length; i++)
+        {
+            Renderer r = meshRenderers[i];
+            if (r == null) continue;
+
+            if (active)
+            {
+                flashBlock.Clear();
+                flashBlock.SetColor("_Color", flashColor);
+                flashBlock.SetColor("_BaseColor", flashColor); // Safe fallback if a mob ever uses URP
+                r.SetPropertyBlock(flashBlock);
+            }
+            else
+            {
+                r.SetPropertyBlock(null);
+            }
+        }
+    }
+
+    void OnDisable()
+    {
+        if (flashCoroutine != null)
+        {
+            StopCoroutine(flashCoroutine);
+            flashCoroutine = null;
+        }
+        SetFlashColor(false);
+    }
+
+    void Die()
+    {
         Debug.Log("Enemy has died!");
-        if (isMiniBoss) {
-            if (questManager != null) {
+        if (isMiniBoss)
+        {
+            if (questManager != null)
+            {
                 questManager.BossDefeated();
             }
 
-            if (worldDifficultyManager != null) {
+            if (worldDifficultyManager != null)
+            {
                 worldDifficultyManager.MiniBossDefeated(biomeType);
             }
         }
 
-        if (isFinalBoss) {
-            if (questManager != null) {
+        if (isFinalBoss)
+        {
+            if (questManager != null)
+            {
                 questManager.FinalBossDefeated();
             }
         }
 
-        if (dropsItem) {
-
-            foreach (Collider c in GetComponentsInChildren<Collider>()) {
+        if (dropsItem)
+        {
+            foreach (Collider c in GetComponentsInChildren<Collider>())
+            {
                 c.enabled = false;
             }
 
@@ -214,6 +287,10 @@ public class EnemyHealth : MonoBehaviour
         else if (TryGetComponent(out SwampEnemyAI swampEnemy))
         {
             swampEnemy.PlayDeath();
+        }
+        else if (TryGetComponent(out AnimalAI animal))
+        {
+            animal.PlayDeath();
         }
         else
         {
@@ -242,5 +319,4 @@ public class EnemyHealth : MonoBehaviour
 
         return maxHealth;
     }
-
 }

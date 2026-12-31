@@ -17,10 +17,15 @@ public class PlayerMovement : MonoBehaviour
     private bool jumpRequested;
     private bool sprintHeld;
 
+    [SerializeField] private Animator animator;
+
     /// Gets the CharacterController component attached to the player.
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
+
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>();
     }
 
     /// Reads the player's movement, sprint, and jump inputs.
@@ -34,6 +39,8 @@ public class PlayerMovement : MonoBehaviour
             InputManager.instance.jumpAction == null)
         {
             stats.SetSprinting(false);
+            if (animator != null)
+                animator.SetFloat("Speed", 0f);
             return;
         }
 
@@ -63,6 +70,19 @@ public class PlayerMovement : MonoBehaviour
 
         controller.Move(movement * speed * Time.deltaTime);
 
+        if (animator == null)
+            animator = GetComponentInChildren<Animator>();
+
+        if (animator != null)
+        {
+            float normalizedSpeed = move.sqrMagnitude > 0.01f
+                ? (canSprint ? 1f : 0.5f)
+                : 0f;
+
+            // 0.1f dampTime blends Idle <-> Walk <-> Run smoothly instead of snapping
+            animator.SetFloat("Speed", normalizedSpeed, 0.1f, Time.deltaTime);
+        }
+
         if (jumpRequested && grounded)
         {
             velocity.y = Mathf.Sqrt(jumpHeight * -2f * gravity);
@@ -78,8 +98,12 @@ public class PlayerMovement : MonoBehaviour
     {
         moveInput = Vector2.zero;
         jumpRequested = false;
+        sprintHeld = false;
         stats.SetSprinting(false);
         velocity.x = 0f;
         velocity.z = 0f;
+
+        if (animator != null)
+            animator.SetFloat("Speed", 0f);
     }
 }
