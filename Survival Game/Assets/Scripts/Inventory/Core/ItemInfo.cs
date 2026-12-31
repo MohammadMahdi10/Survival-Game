@@ -18,6 +18,8 @@ public static class ItemInfo
         [ItemType.SpecialItem] = new Color(0.7f, 0.3f, 0.9f),
         [ItemType.RepairComponent] = new Color(0.2f, 0.85f, 0.9f),
         [ItemType.Mutton] = new Color(0.7f, 0.35f, 0.25f),
+        [ItemType.ChickenMeat] = new Color(0.95f, 0.72f, 0.62f),
+        [ItemType.DeerMeat] = new Color(0.55f, 0.15f, 0.17f),
     };
 
     // Names shown to the player.
@@ -32,6 +34,8 @@ public static class ItemInfo
         [ItemType.SpecialItem] = "Special Item",
         [ItemType.RepairComponent] = "Repair Component",
         [ItemType.Mutton] = "Raw Mutton",
+        [ItemType.ChickenMeat] = "Raw Chicken",
+        [ItemType.DeerMeat] = "Raw Venison",
     };
 
     /// Whether the item can be held in the player's hand from the hotbar.
@@ -59,7 +63,9 @@ public static class ItemInfo
             case ItemType.WaterBucket: return "Tool";
             case ItemType.SpecialItem:
             case ItemType.RepairComponent: return "Quest item";
-            case ItemType.Mutton: return "Food";
+            case ItemType.Mutton:
+            case ItemType.ChickenMeat:
+            case ItemType.DeerMeat: return "Food";
             default: return "Material";
         }
     }

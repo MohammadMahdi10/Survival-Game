@@ -48,6 +48,8 @@ public static class ItemIcons
             case ItemType.SpecialItem: PaintGem(p); break;
             case ItemType.RepairComponent: PaintGear(p); break;
             case ItemType.Mutton: PaintMeat(p); break;
+            case ItemType.ChickenMeat: PaintChicken(p); break;
+            case ItemType.DeerMeat: PaintVenison(p); break;
             default: PaintFallback(p, ItemInfo.GetColor(type)); break;
         }
         return p.ToSprite();
@@ -238,6 +240,55 @@ public static class ItemIcons
         p.Fill(v => Painter.Ellipse(v, new Vector2(52f, 92f), new Vector2(8f, 13f)), Painter.Solid(new Color(1f, 0.8f, 0.7f, 0.40f)));
         p.Fill(v => Painter.Ellipse(v, new Vector2(64f, 48f), new Vector2(14f, 6f)), Painter.Solid(new Color(0.97f, 0.62f, 0.58f)));
         p.Fill(shaft, v => v.y < 47f ? bone : new Color(0f, 0f, 0f, 0f));
+
+        p.ClearRotation();
+    }
+
+    /// A raw chicken drumstick: pale pink, slimmer than the mutton leg and with a longer bone.
+    private static void PaintChicken(Painter p)
+    {
+        Color outline = new Color(0.30f, 0.15f, 0.12f);
+        Color bone = new Color(0.98f, 0.95f, 0.87f);
+
+        p.SetRotation(-40f, new Vector2(64f, 64f));
+
+        // The meat is a wide top tapering down to the bone.
+        Func<Vector2, float> meat = v => Mathf.Min(Painter.Ellipse(v, new Vector2(64f, 86f), new Vector2(25f, 27f)),
+                                                   Painter.Capsule(v, new Vector2(64f, 76f), new Vector2(64f, 54f), 13f));
+        Func<Vector2, float> shaft = v => Painter.Capsule(v, new Vector2(64f, 52f), new Vector2(64f, 20f), 5f);
+        Func<Vector2, float> knobs = v => Mathf.Min(Painter.Circle(v, new Vector2(58.5f, 13f), 7f),
+                                                    Painter.Circle(v, new Vector2(69.5f, 13f), 7f));
+
+        p.Fill(v => Mathf.Min(meat(v), Mathf.Min(shaft(v), knobs(v))) - 3f, Painter.Solid(outline));
+        p.Fill(shaft, Painter.Solid(bone));
+        p.Fill(knobs, Painter.Solid(bone));
+        p.Fill(meat, Painter.Gradient(new Color(1.00f, 0.84f, 0.74f), new Color(0.90f, 0.58f, 0.50f), 112f, 44f));
+        p.Fill(v => Painter.Ellipse(v, new Vector2(54f, 95f), new Vector2(6f, 10f)), Painter.Solid(new Color(1f, 1f, 1f, 0.45f)));
+
+        p.ClearRotation();
+    }
+
+    /// A raw venison steak: dark red with a rim of fat and a round bone.
+    private static void PaintVenison(Painter p)
+    {
+        Color outline = new Color(0.16f, 0.05f, 0.06f);
+        Color fat = new Color(0.96f, 0.86f, 0.78f);
+        Color marbling = new Color(0.88f, 0.55f, 0.52f);
+        Vector2 bone = new Vector2(47f, 76f);
+
+        p.SetRotation(-18f, new Vector2(64f, 64f));
+
+        Func<Vector2, float> steak = v => Mathf.Min(Painter.Ellipse(v, new Vector2(54f, 70f), new Vector2(34f, 30f)),
+                                                    Painter.Ellipse(v, new Vector2(80f, 54f), new Vector2(28f, 23f)));
+
+        p.Fill(v => steak(v) - 3f, Painter.Solid(outline));
+        p.Fill(steak, Painter.Solid(fat));
+        p.Fill(v => steak(v) + 6f, Painter.Gradient(new Color(0.72f, 0.20f, 0.22f), new Color(0.48f, 0.10f, 0.14f), 100f, 32f));
+        p.Fill(v => Painter.Circle(v, bone, 9f), Painter.Solid(fat));
+        p.Fill(v => Painter.Circle(v, bone, 4f), Painter.Solid(new Color(0.70f, 0.38f, 0.34f)));
+        p.Fill(v => Painter.Capsule(v, new Vector2(66f, 74f), new Vector2(78f, 62f), 1.8f), Painter.Solid(marbling));
+        p.Fill(v => Painter.Capsule(v, new Vector2(82f, 50f), new Vector2(92f, 48f), 1.8f), Painter.Solid(marbling));
+        p.Fill(v => Painter.Capsule(v, new Vector2(56f, 54f), new Vector2(66f, 52f), 1.8f), Painter.Solid(marbling));
 
         p.ClearRotation();
     }
