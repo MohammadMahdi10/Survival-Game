@@ -97,16 +97,7 @@ public class PlayerStats : MonoBehaviour
     // Updates the stats in time and adds a feed button
     private void Update()
     {
-        if (dayNightManager != null && dayNightManager.hardcoreMode && !hardcoreStatsApplied) {
-            ApplyHardcoreStats();
-        }
-
-        UpdateDifficultyStats();
         UpdateStatBars();
-
-        if (Input.GetKeyDown("q")){
-            GainHunger(20f);
-        }
 
         if (currentHunger <= 20f)
         {
@@ -223,12 +214,6 @@ public class PlayerStats : MonoBehaviour
         // Displays the Game Over overlay.
         if (gameOverUI != null)
             gameOverUI.SetActive(true);
-
-        if (dayNightManager != null && dayNightManager.hardcoreMode) {
-            if (respawnButton != null) {
-                respawnButton.SetActive(false);
-            }
-        }
 
         // Unlocks and displays the cursor for button interaction.
         Cursor.lockState = CursorLockMode.None;
@@ -395,39 +380,5 @@ public class PlayerStats : MonoBehaviour
 
         if (staminaFill != null)
             staminaFill.fillAmount = currentStamina / maxStamina;
-    }
-
-    /// Marks hardcore stat adjustments as applied.
-    /// Prevents hardcore stats from being applied more than once.
-    private void ApplyHardcoreStats() {
-        if (hardcoreStatsApplied) {
-            return;
-        }
-
-        hardcoreStatsApplied = true;
-    }
-
-    /// Adjusts the player's maximum health, stamina, and hunger drain.
-    /// Applies hardcore mode multipliers and penalties based on world difficulty.
-    /// Keeps current health and stamina within their updated maximum values.
-    public void UpdateDifficultyStats() {
-        float difficulty = worldDifficultyManager != null ? worldDifficultyManager.worldDifficulty : 1f;
-
-        float increase = Mathf.Max(0f, difficulty - 1f);
-
-        float hardcoreHealth = hardcoreStatsApplied ? hardcoreHealthMultiplier : 1f;
-        float hardcoreStamina = hardcoreStatsApplied ? hardcoreStaminaMultiplier : 1f;
-        float hardcoreHunger = hardcoreStatsApplied ? hardcoreHungerDrainMultiplier : 1f;
-
-        float newMaxHealth = baseMaxHealth * hardcoreHealth * Mathf.Max(0.1f, 1f - increase * worldHealthPenalty);
-        float newMaxStamina = baseMaxStamina * hardcoreStamina * Mathf.Max(0.1f, 1f - increase * worldStaminaPenalty);
-
-        maxHealth = newMaxHealth;
-        maxStamina = newMaxStamina;
-
-        currentHealth = Mathf.Min(currentHealth, maxHealth);
-        currentStamina = Mathf.Min(currentStamina, maxStamina);
-
-        hungerDrain = baseHungerDrain * hardcoreHunger * difficulty;
     }
 }

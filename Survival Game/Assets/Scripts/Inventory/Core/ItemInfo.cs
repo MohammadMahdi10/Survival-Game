@@ -1,16 +1,17 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// Central lookup for item colours, names, stack limits and equippability.
-/// Keeping this in one place means inventory, crafting, the hotbar and the world pickups
-/// all read the same data instead of duplicating it across scripts.
 public static class ItemInfo
 {
-    // Colour used to draw each item in a slot until real icons are added.
     private static readonly Dictionary<ItemType, Color> colors = new()
     {
         [ItemType.DesertStone] = new Color(0.85f, 0.7f, 0.4f),
         [ItemType.PlainsStone] = new Color(0.6f, 0.6f, 0.6f),
+        [ItemType.WoodBlock] = new Color(.69f, .45f, .26f),
+        [ItemType.WoodWall] = new Color(.79f, .56f, .35f),
+        [ItemType.WoodStairs] = new Color(.87f, .69f, .45f),
+        [ItemType.WoodDoor] = new Color(.44f, .28f, .19f),
+        [ItemType.GlassBlock] = new Color(.67f, .9f, .97f),
         [ItemType.Wood] = new Color(0.55f, 0.35f, 0.2f),
         [ItemType.BasicSword] = new Color(0.75f, 0.8f, 0.85f),
         [ItemType.FireSword] = new Color(0.9f, 0.4f, 0.2f),
@@ -20,12 +21,16 @@ public static class ItemInfo
         [ItemType.Mutton] = new Color(0.7f, 0.35f, 0.25f),
     };
 
-    // Names shown to the player.
     private static readonly Dictionary<ItemType, string> names = new()
     {
         [ItemType.DesertStone] = "Desert Stone",
         [ItemType.PlainsStone] = "Plains Stone",
         [ItemType.Wood] = "Wood",
+        [ItemType.WoodBlock] = "Wood Block",
+        [ItemType.WoodWall] = "Wood Wall",
+        [ItemType.WoodStairs] = "Wood Stairs",
+        [ItemType.WoodDoor] = "Wood Door",
+        [ItemType.GlassBlock] = "Glass Block",
         [ItemType.BasicSword] = "Basic Sword",
         [ItemType.FireSword] = "Fire Sword",
         [ItemType.WaterBucket] = "Water Bucket",
@@ -34,14 +39,15 @@ public static class ItemInfo
         [ItemType.Mutton] = "Raw Mutton",
     };
 
-    /// Whether the item can be held in the player's hand from the hotbar.
+    public static bool IsBuildingPiece(ItemType item)
+        => item == ItemType.WoodBlock || item == ItemType.WoodStairs ||
+           item == ItemType.WoodWall || item == ItemType.WoodDoor || item == ItemType.GlassBlock;
+
     public static bool IsEquippable(ItemType item)
         => item == ItemType.BasicSword ||
            item == ItemType.FireSword ||
            item == ItemType.WaterBucket;
 
-    /// How many of an item fit in one slot. Tools and quest items are single
-    /// objects, so they never stack; everything else is a stackable material.
     public static int MaxStack(ItemType item)
         => IsEquippable(item) ||
            item == ItemType.SpecialItem ||
@@ -55,9 +61,6 @@ public static class ItemInfo
     public static Color GetColor(ItemType item)
         => colors.TryGetValue(item, out var c) ? c : Color.white;
 
-    /// Weapon stats as text, shared by the crafting preview and the item popup
-    /// so they always show the same numbers. The separator lets one layout be
-    /// a single line and the other a list.
     public static string DescribeWeapon(WeaponData data, string separator)
         => "Damage multiplier: " + data.damageMultiplier + separator +
            "Type: " + data.damageType + separator +

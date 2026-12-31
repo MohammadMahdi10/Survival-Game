@@ -1,15 +1,11 @@
 using System;
 using UnityEngine;
 
-/// Minecraft-style slot inventory. Slots 0-8 are the hotbar and the slots after
-/// them are the backpack. Everything lives in one array so counting, removing
-/// and quest checks see the whole inventory without caring where an item sits.
 public class GridInventory : MonoBehaviour
 {
     public const int HotbarSize = 9;
     [SerializeField] private int backpackSize = 27;
 
-    /// Raised after any change so the UI, quests and crafting can refresh themselves.
     public event Action Changed;
 
     private ItemStack[] slots;
@@ -18,7 +14,6 @@ public class GridInventory : MonoBehaviour
     public int SlotCount => HotbarSize + backpackSize;
     public bool IsHotbarSlot(int index) => index >= 0 && index < HotbarSize;
 
-    /// Created on first use so the inventory works even before its UI is enabled.
     private ItemStack[] Slots
     {
         get
@@ -31,17 +26,12 @@ public class GridInventory : MonoBehaviour
     public ItemStack GetSlot(int index)
         => index >= 0 && index < Slots.Length ? Slots[index] : ItemStack.Empty;
 
-    /// Adds items using Minecraft's order: top up matching stacks first so stacks
-    /// stay tidy, then fill empty slots from the hotbar (lowest index) onwards
-    /// into the backpack. All-or-nothing: if the full amount does not fit,
-    /// nothing is added, so a pickup is never half collected.
     public bool TryAddItem(ItemType type, int amount = 1)
     {
         if (amount <= 0) return true;
         int max = ItemInfo.MaxStack(type);
         var s = Slots;
 
-        // Check there is room before touching anything.
         int room = 0;
         foreach (var slot in s)
             room += slot.IsEmpty ? max : (slot.type == type ? max - slot.count : 0);
@@ -49,7 +39,6 @@ public class GridInventory : MonoBehaviour
 
         int left = amount;
 
-        // firstly top up existing stacks of the same item.
         for (int i = 0; i < s.Length && left > 0; i++)
         {
             if (s[i].IsEmpty || s[i].type != type || s[i].count >= max) continue;
@@ -58,7 +47,6 @@ public class GridInventory : MonoBehaviour
             left -= add;
         }
 
-        // then fill empty slots in order, hotbar first.
         for (int i = 0; i < s.Length && left > 0; i++)
         {
             if (!s[i].IsEmpty) continue;
@@ -71,8 +59,16 @@ public class GridInventory : MonoBehaviour
         return true;
     }
 
-    /// Removes one item, taking from the backpack end first so whatever the
-    /// player has put on the hotbar is the last thing crafting or quests use up.
+    public bool TryConsumeSlot(int index, ItemType expected)
+    {
+        ItemStack stack = GetSlot(index);
+        if (stack.IsEmpty || stack.type != expected) return false;
+        stack.count--;
+        Slots[index] = stack.IsEmpty ? ItemStack.Empty : stack;
+        Changed?.Invoke();
+        return true;
+    }
+
     public bool RemoveOne(ItemType type)
     {
         var s = Slots;
@@ -87,7 +83,6 @@ public class GridInventory : MonoBehaviour
         return false;
     }
 
-    /// Total of one item across hotbar and backpack.
     public int Count(ItemType type)
     {
         int total = 0;
@@ -96,8 +91,6 @@ public class GridInventory : MonoBehaviour
         return total;
     }
 
-    /// One mouse click on a slot. The click rules live in ItemStack.Click so the
-    /// crafting grid can share them; this just applies them and announces the change.
     public ItemStack Interact(int slot, ItemStack cursor, bool rightClick)
     {
         var s = Slots;

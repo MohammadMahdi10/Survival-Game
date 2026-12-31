@@ -70,6 +70,33 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     public TerrainLayer swampLayer;
     public TerrainLayer mudLayer;
 
+    [Header("Snow Surface Layers")]
+    public TerrainLayer iceLayer;
+    public TerrainLayer snowRockLayer;
+
+    [Header("Snow Surface Settings")]
+
+    [Range(0f, 1f)]
+    public float iceCoverage = 0.85f;
+
+    public float iceNoiseScale = 0.006f;
+
+    [Range(0f, 60f)]
+    public float snowRockStartSlope = 24f;
+
+    [Range(30f, 80f)]
+    public float snowRockFullSlope = 48f;
+
+    [Range(0f, 1f)]
+    public float snowRockStrength = 0.95f;
+
+    public float snowSummitStart = 420f;
+    public float snowSummitEnd = 680f;
+
+    [Header("Plains ground")]
+    [Tooltip("Strength of woodland, dry grass and outcrop colours. Zero restores the original grass.")]
+    [Range(0f, 1f)] public float plainsGroundBlend = 0.7f;
+
     [Header("Radial Biome Generation")]
     [Range(1f, 40f)] public float biomeAngleBlend = 12f;
     [Range(0f, 45f)] public float biomeAngleWarp = 25f;
@@ -273,6 +300,12 @@ public class ProceduralBiomeGenerator : MonoBehaviour
         new MountainPeak(0.85f, 0.40f, 0.18f, 700f),
         new MountainPeak(0.50f, 0.85f, 0.15f, 420f),
         new MountainPeak(0.92f, 0.92f, 0.12f, 300f),
+        new MountainPeak(0.12f, 1.24f, 0.19f, 560f),
+        new MountainPeak(0.29f, 1.48f, 0.23f, 760f),
+        new MountainPeak(0.63f, 1.30f, 0.17f, 490f),
+        new MountainPeak(0.86f, 1.55f, 0.22f, 700f),
+        new MountainPeak(1.17f, 1.23f, 0.18f, 530f),
+        new MountainPeak(-0.16f, 1.51f, 0.19f, 610f),
     };
 
     private const int NoiseOffsetRange = 1000;
@@ -486,22 +519,22 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     }
 
     [ContextMenu("Generate World")]
-        public void GenerateWorld()
-            {
-                if (Stranded.Core.GameSession.HasSeed)
-                {
-                    seed = Stranded.Core.GameSession.Seed;
-                }
+    public void GenerateWorld()
+    {
+        if (Stranded.Core.GameSession.HasSeed)
+        {
+            seed = Stranded.Core.GameSession.Seed;
+        }
 
-                if (Application.isPlaying && TryGetComponent(out ProceduralTerrainStreamer streamer)
-                    && streamer.isActiveAndEnabled)
-                {
-                    Debug.LogWarning("Generate World is an Edit Mode preview while streaming is enabled.", this);
-                    return;
-                }
+        if (Application.isPlaying && TryGetComponent(out ProceduralTerrainStreamer streamer)
+            && streamer.isActiveAndEnabled)
+        {
+            Debug.LogWarning("Generate World is an Edit Mode preview while streaming is enabled.", this);
+            return;
+        }
 
-            if (!Application.isPlaying)
-                {
+        if (!Application.isPlaying)
+        {
             Terrain[] playableTerrains = { snowTerrain, plainsTerrain, desertTerrain, swampTerrain };
 
             bool needsResize = false;
@@ -633,7 +666,7 @@ public class ProceduralBiomeGenerator : MonoBehaviour
         terrainBaseY = baseY;
         samplingReady = true;
 
-        if (snowLayer == null || plainsLayer == null || desertLayer == null || swampLayer == null)
+        if (!LayersReady)
         {
             return;
         }
@@ -670,10 +703,8 @@ public class ProceduralBiomeGenerator : MonoBehaviour
     }
 
 
-    /// Initialises terrain sampling using the existing world settings.
-    /// Reconstructs the biome order, noise offsets and world centre
-    /// so distant terrain can generate without regenerating the main tiles.
-    private bool InitialiseWorldSampling() {
+    private bool InitialiseWorldSampling()
+    {
 
         if (Stranded.Core.GameSession.HasSeed)
         {
@@ -817,6 +848,21 @@ public class ProceduralBiomeGenerator : MonoBehaviour
         return Mathf.Clamp(localHeight, 0f, tileExtent.y);
     }
 
+    public float SnowIceFraction(float x, float z, float slope, float elevation)
+    {
+        if (slope >= 12f || elevation >= 150f || iceCoverage <= 0f) return 0f;
+        float noise = SampleNoise(x, z, iceNoiseScale, 853f, 413f);
+        float detail = SampleNoise(x, z, 0.022f, 237f, 759f);
+        float ice = Mathf.SmoothStep(0f, 1f,
+            Mathf.InverseLerp(0.60f, 0.74f, noise + (detail - 0.5f) * 0.16f));
+        float flat = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(3f, 12f, slope));
+        float low = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(65f, 150f, elevation));
+        return ice * flat * low * Mathf.Clamp01(iceCoverage);
+    }
+
+    public bool LayersReady => snowLayer && plainsLayer && desertLayer && swampLayer &&
+        rockLayer && mudLayer && iceLayer && snowRockLayer;
+
     public void FillTerrainTile(Terrain terrain)
     {
         TerrainData data = terrain.terrainData;
@@ -825,8 +871,16 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
         WriteHeightRegion(terrain, heightRegion);
 
-        data.terrainLayers = new TerrainLayer[] {
-            snowLayer, plainsLayer, desertLayer, swampLayer, rockLayer, mudLayer
+        data.terrainLayers = new TerrainLayer[]
+        {
+            snowLayer,
+            plainsLayer,
+            desertLayer,
+            swampLayer,
+            rockLayer,
+            mudLayer,
+            iceLayer,
+            snowRockLayer
         };
 
         RectInt textureRegion = new RectInt(
@@ -904,7 +958,11 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
         int width = region.width;
         int height = region.height;
-        float[,,] splatmap = new float[height, width, 6];
+        float[,,] splatmap = new float[
+            height,
+            width,
+            data.alphamapLayers
+        ];
 
         Vector3 origin = terrain.transform.position;
         Vector3 size = data.size;
@@ -927,44 +985,159 @@ public class ProceduralBiomeGenerator : MonoBehaviour
                 splatmap[z, x, (int)shuffled[3]] = se;
 
                 float snowWeight = splatmap[z, x, (int)Biome.Snow];
+
                 float slope = data.GetSteepness(u, v);
-                float mountainHeight = data.GetInterpolatedHeight(u, v);
 
-                float rockMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(28f, 52f, slope));
+                float mountainHeight =
+                    data.GetInterpolatedHeight(u, v);
 
-                float summitSnow = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(420f, 680f, mountainHeight));
 
-                float warp = (SampleNoise(worldX, worldZ, 0.003f, 317f, 593f) - 0.5f) * 85f;
+                if (snowWeight > 0.001f)
+                {
 
-                float streakNoise = SampleNoise(worldX + warp, worldZ * 0.22f, 0.017f, 719f, 283f);
+                    float rockNoise = SampleNoise(
+                        worldX,
+                        worldZ,
+                        0.008f,
+                        317f,
+                        593f
+                    );
 
-                float streaks = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.64f, 0.77f, streakNoise));
+                    float slopeVariation =
+                        (rockNoise - 0.5f) * 16f;
 
-                float slopeMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(25f, 45f, slope));
+                    float rockMask = Mathf.SmoothStep(
+                        0f,
+                        1f,
+                        Mathf.InverseLerp(
+                            snowRockStartSlope,
+                            Mathf.Max(
+                                snowRockStartSlope + 1f,
+                                snowRockFullSlope
+                            ),
+                            slope + slopeVariation
+                        )
+                    );
 
-                float elevationMask = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(180f, 400f, mountainHeight));
 
-                float streakMask = streaks * slopeMask * elevationMask;
-                float snowRestoration = Mathf.Max(summitSnow * 0.95f, streakMask * 0.85f);
+                    float summitSnow = Mathf.SmoothStep(
+                        0f,
+                        1f,
+                        Mathf.InverseLerp(
+                            snowSummitStart,
+                            Mathf.Max(
+                                snowSummitStart + 1f,
+                                snowSummitEnd
+                            ),
+                            mountainHeight
+                        )
+                    );
 
-                float finalRockMask = rockMask * (1f - snowRestoration);
 
-                float rockWeight = snowWeight * finalRockMask;
+                    float warp = (
+                        SampleNoise(
+                            worldX,
+                            worldZ,
+                            0.003f,
+                            619f,
+                            283f
+                        ) - 0.5f
+                    ) * 80f;
 
-                float finalMudMask = GetSwampMudMask(worldX, worldZ, mountainHeight + origin.y);
+                    float streakNoise = SampleNoise(
+                        worldX + warp,
+                        worldZ * 0.25f,
+                        0.016f,
+                        719f,
+                        843f
+                    );
 
-                float swampWeight = splatmap[z, x, (int)Biome.Swamp];
+                    float streaks = Mathf.SmoothStep(
+                        0f,
+                        1f,
+                        Mathf.InverseLerp(
+                            0.62f,
+                            0.78f,
+                            streakNoise
+                        )
+                    );
+
+                    float snowRestoration = Mathf.Max(
+                        summitSnow * 0.92f,
+                        streaks * 0.8f
+                    );
+
+                    float finalRockMask =
+                        rockMask
+                        * snowRockStrength
+                        * (1f - snowRestoration);
+
+                    float rockWeight =
+                        snowWeight * Mathf.Clamp01(finalRockMask);
+
+                    float remainingSnow = snowWeight - rockWeight;
+
+                    float iceWeight = remainingSnow * SnowIceFraction(worldX, worldZ, slope, mountainHeight);
+
+                    splatmap[z, x, (int)Biome.Snow] =
+                        remainingSnow - iceWeight;
+
+                    splatmap[z, x, 6] = iceWeight;
+                    splatmap[z, x, 7] = rockWeight;
+                }
+
+                float finalMudMask = GetSwampMudMask(
+                    worldX,
+                    worldZ,
+                    mountainHeight + origin.y
+                );
+
+                float swampWeight =
+                    splatmap[z, x, (int)Biome.Swamp];
+
                 float mudWeight = swampWeight * finalMudMask;
 
                 splatmap[z, x, (int)Biome.Swamp] -= mudWeight;
                 splatmap[z, x, 5] = mudWeight;
 
-                splatmap[z, x, (int)Biome.Snow] -= rockWeight;
-                splatmap[z, x, 4] = rockWeight;
+                float grass = splatmap[z, x, (int)Biome.Plains];
+                if (grass > 0f && plainsGroundBlend > 0f)
+                {
+                    PlainsGroundWeights(worldX, worldZ, slope, grass,
+                        out float soil, out float stone, out float dry);
+                    splatmap[z, x, (int)Biome.Plains] -= soil + stone + dry;
+                    splatmap[z, x, 5] += soil;
+                    splatmap[z, x, 4] += stone;
+                    splatmap[z, x, (int)Biome.Desert] += dry;
+                }
             }
         }
 
         data.SetAlphamaps(region.x, region.y, splatmap);
+    }
+
+    public float PlainsOutcrop(float x, float z, float slope)
+    {
+        float patch = SampleNoise(x, z, 0.008f, 761f, 431f) * .74f
+                    + SampleNoise(x, z, 0.023f, 153f, 769f) * .26f;
+        float stone = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.54f, .73f, patch));
+        return Mathf.Max(stone, Mathf.InverseLerp(9f, 29f, slope));
+    }
+
+    public void PlainsGroundWeights(float x, float z, float slope, float grass,
+        out float soil, out float stone, out float dry)
+    {
+        soil = stone = dry = 0f;
+        if (grass <= 0f || plainsGroundBlend <= 0f) return;
+        float amount = grass * Mathf.Clamp01(plainsGroundBlend);
+        float cover = environmentSpawner != null ? environmentSpawner.PlainsCover(x, z, seed) : 0f;
+        cover *= 1f - Mathf.InverseLerp(8f, 18f, slope);
+        float patch = PlainsOutcrop(x, z, slope);
+        float hill = Mathf.InverseLerp(18f, 40f, slope);
+        float warmth = Mathf.InverseLerp(.4f, .75f, SampleNoise(x, z, .004f, 357f, 151f));
+        if (mudLayer != null) soil = amount * (.23f * cover + .05f * patch);
+        if (rockLayer != null) stone = amount * (.14f * patch + .40f * hill);
+        if (desertLayer != null) dry = amount * .12f * warmth * (1f - cover);
     }
 
     public float GetSwampMudMask(float x, float z, float worldHeight)
@@ -1315,17 +1488,71 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
     private float GetSnowHeight(float x, float z)
     {
-        float lowlandNoise = SampleNoise(x, z, 0.003f, 51f, 73f);
-        float hillNoise = SampleNoise(x, z, 0.008f, 91f, 143f);
-        float lowlands = SnowLowlandBase + lowlandNoise * SnowLowlandNoiseHeight + hillNoise * SnowLowlandHillHeight;
+        float lowlandNoise = SampleNoise(
+            x, z, 0.0025f, 51f, 73f
+        );
+
+        float hillNoise = SampleNoise(
+            x, z, 0.006f, 91f, 143f
+        );
+
+        float lowlands =
+            SnowLowlandBase
+            + lowlandNoise * SnowLowlandNoiseHeight
+            + hillNoise * SnowLowlandHillHeight;
+
+        float valleyNoise = SampleNoise(
+            x, z, 0.0018f, 753f, 329f
+        );
+
+        float valley = Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.InverseLerp(0.42f, 0.65f, valleyNoise)
+        );
 
         float mountains = GetMountainHeight(x, z);
+        float lowlandMask = 1f - Mathf.SmoothStep(
+            0f,
+            1f,
+            Mathf.InverseLerp(25f, 160f, mountains)
+        );
 
-        float detailNoise = SampleNoise(x, z, 0.012f, 431f, 619f);
-        float detailStrength = Mathf.Clamp01(mountains / SnowDetailFullStrengthHeight);
-        float mountainDetail = (detailNoise - 0.5f) * SnowDetailAmplitude * detailStrength;
+        float valleyStrength = valley * lowlandMask;
 
-        return lowlands + mountains + mountainDetail;
+        float valleyFloor =
+            26f + lowlandNoise * 8f
+            + hillNoise * 3f;
+
+        lowlands = Mathf.Lerp(
+            lowlands,
+            valleyFloor,
+            valleyStrength * 0.9f
+        );
+        float snowDrifts = SampleNoise(
+            x, z, 0.016f, 843f, 127f
+        );
+
+        float driftHeight =
+            (snowDrifts - 0.5f) * 2.5f;
+
+        float detailNoise = SampleNoise(
+            x, z, 0.012f, 431f, 619f
+        );
+
+        float detailStrength = Mathf.Clamp01(
+            mountains / SnowDetailFullStrengthHeight
+        );
+
+        float mountainDetail =
+            (detailNoise - 0.5f)
+            * SnowDetailAmplitude
+            * detailStrength;
+
+        return lowlands
+            + mountains
+            + mountainDetail
+            + driftHeight * lowlandMask;
     }
 
     public float GetPlainsBiomeWeight(float x, float z)
@@ -1337,10 +1564,10 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
         GetBiomeWeights(x, z, worldCentre.x, worldCentre.y, out float nw, out float ne, out float sw, out float se);
 
-        float[] weights = { nw, ne, sw, se };
-        int plainsIndex = System.Array.IndexOf(sampledBiomes, Biome.Plains);
-
-        return weights[plainsIndex];
+        if (sampledBiomes[0] == Biome.Plains) return nw;
+        if (sampledBiomes[1] == Biome.Plains) return ne;
+        if (sampledBiomes[2] == Biome.Plains) return sw;
+        return sampledBiomes[3] == Biome.Plains ? se : 0f;
     }
 
     public float GetSnowBiomeWeight(float x, float z)
@@ -1352,10 +1579,23 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
         GetBiomeWeights(x, z, worldCentre.x, worldCentre.y, out float nw, out float ne, out float sw, out float se);
 
-        float[] weights = { nw, ne, sw, se };
-        int snowIndex = System.Array.IndexOf(sampledBiomes, Biome.Snow);
+        if (sampledBiomes[0] == Biome.Snow) return nw;
+        if (sampledBiomes[1] == Biome.Snow) return ne;
+        if (sampledBiomes[2] == Biome.Snow) return sw;
+        return sampledBiomes[3] == Biome.Snow ? se : 0f;
+    }
 
-        return weights[snowIndex];
+    public bool UsesLayeredGround(float x, float z, bool includePlains)
+    {
+        if (!samplingReady && !InitialiseWorldSampling()) return false;
+        GetBiomeWeights(x, z, worldCentre.x, worldCentre.y,
+            out float a, out float b, out float c, out float d);
+        bool Match(Biome type) => type == Biome.Swamp || type == Biome.Snow || type == Biome.Desert ||
+            (includePlains && type == Biome.Plains);
+        return (a > 0f && Match(sampledBiomes[0])) ||
+               (b > 0f && Match(sampledBiomes[1])) ||
+               (c > 0f && Match(sampledBiomes[2])) ||
+               (d > 0f && Match(sampledBiomes[3]));
     }
 
     public void GetBiomeBlend(float x, float z, out float snow, out float plains, out float desert, out float swamp)
@@ -1410,6 +1650,15 @@ public class ProceduralBiomeGenerator : MonoBehaviour
 
         foreach (MountainPeak peak in MountainPeaks)
         {
+            if (peak.position.y > 1f)
+            {
+                Vector2 delta = GetPeakWorldPosition(peak) - new Vector2(x, z);
+                float reach = peak.radius * tileExtent.x * PeakMaxRadiusScale + PeakWarpStrength;
+                if (delta.sqrMagnitude > reach * reach) continue;
+                float extra = GetPeakHeight(x, z, peak, ridges);
+                if (extra > 0f) mountains = Mathf.Max(mountains, extra);
+                continue;
+            }
             mountains = SmoothMax(mountains, GetPeakHeight(x, z, peak, ridges), PeakBlendSharpness);
         }
 

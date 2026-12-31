@@ -1,14 +1,11 @@
-using System.Collections;
-using System.Collections.Generic;
+
 using UnityEngine;
 using TMPro;
-using System;
 using UnityEngine.SceneManagement;
+using UnityEngine.Rendering;
 
-/// Handles the day and night cycle.
-/// Updates the time, lighting, sky colours, and UI while enabling hardcore mode on the third day.
 public class DayNightManager : MonoBehaviour
-{   
+{
     [Header("Time Settings")]
     public float dayDurationInSeconds = 120f;
 
@@ -16,8 +13,9 @@ public class DayNightManager : MonoBehaviour
     public float currentTimeOfDay = 8f;
     public int currentDay = 1;
 
-    [Header("Hardcore Mode")]
-    public bool hardcoreMode = false;
+    [Header("Game Failure Settings")]
+    public float dayOfFail = 10f;
+    public bool gameFailed = false;
 
     [Header("Sun Light Reference")]
     public Light directionalSun;
@@ -32,42 +30,128 @@ public class DayNightManager : MonoBehaviour
     public Color dayEquatorColor = new Color(0.7f, 0.8f, 0.9f);
     public Color nightEquatorColor = new Color(0.1f, 0.1f, 0.2f);
 
-    /// Sets the ambient lighting mode when the game starts.
-    /// Allows the environment to use separate sky, equator, and ground lighting.
+    [Header("Night Visibility")]
+    [SerializeField, Range(0f, 1.6f)]
+    private float nightBrightness = 1f;
+
+    [SerializeField]
+    private Color moonlitSky = new Color(0.16f, 0.23f, 0.36f);
+
+    [SerializeField]
+    private Color moonlitTerrain = new Color(0.44f, 0.52f, 0.66f);
+
+    [SerializeField]
+    private Color moonlitObjects = new Color(0.37f, 0.44f, 0.56f);
+
+    [SerializeField]
+    private Color moonlitUndersides = new Color(0.22f, 0.26f, 0.34f);
+
+    [Header("Cave Settings")]
+    [SerializeField]
+    private ProceduralTerrainStreamer streamer;
+
+    [Header("Snow Atmosphere")]
+    [SerializeField]
+    private SnowAmbience snowAmbience;
+
+    [SerializeField]
+    private Color snowDaySky = new Color(0.62f, 0.74f, 0.84f);
+
+    [SerializeField]
+    private Color snowNightSky = new Color(0.035f, 0.055f, 0.105f);
+
+    [SerializeField]
+    private Color snowDayEquator = new Color(0.58f, 0.66f, 0.75f);
+
+    [SerializeField]
+    private Color snowNightEquator = new Color(0.065f, 0.085f, 0.14f);
+
+    [Range(0f, 1f)]
+    [SerializeField]
+    private float snowSunIntensity = 0.78f;
+
+    private Color originalGround;
+    private bool lifted;
+
     private void Start()
     {
-        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        originalGround = RenderSettings.ambientGroundColor;
+
+        if (!streamer)
+        {
+            streamer = FindFirstObjectByType<ProceduralTerrainStreamer>();
+        }
     }
 
-    /// Advances the time of day every frame.
-    /// Increments the day when a full day passes and enables hardcore mode from day three.
-    /// Updates the hardcore mode indicator, lighting, sky colours, and time display.
     private void Update()
     {
-        currentTimeOfDay += (24f / dayDurationInSeconds) * Time.deltaTime;
+        bool bossCave =
+            SceneManager.GetActiveScene().name == "IceBossCave";
 
-        if (currentTimeOfDay >= 24f) {
-            currentTimeOfDay -= 24f;
-            currentDay++;
+        bool insideCave =
+            bossCave || (streamer && streamer.IsInsideCave);
+
+        // Advance time only when outside caves.
+        if (!insideCave)
+        {
+            currentTimeOfDay +=
+                (24f / Mathf.Max(0.01f, dayDurationInSeconds))
+                * Time.deltaTime;
+
+            if (currentTimeOfDay >= 24f)
+            {
+                currentTimeOfDay -= 24f;
+                currentDay++;
+            }
         }
 
-        UpdateLightingAndSky();
+        // Friend's game failure logic.
+        if (currentDay >= dayOfFail)
+        {
+            gameFailed = true;
+        }
+
+        // Preserve cave-aware lighting.
+        UpdateLightingAndSky(insideCave, bossCave);
+
         UpdateUI();
     }
 
-    /// Updates the sun's rotation and intensity based on the time of day.
-    /// Blends the ambient lighting and camera background between day and night colours.
-    private void UpdateLightingAndSky()
+    private static Color Lift(
+        Color source,
+        Color minimum,
+        float strength,
+        float blend)
     {
-        if (SceneManager.GetActiveScene().name == "IceBossCave")
-        {
-            if (directionalSun != null)
-                directionalSun.intensity = 0f;
+        Color target = new Color(
+            Mathf.Max(source.r, minimum.r * strength),
+            Mathf.Max(source.g, minimum.g * strength),
+            Mathf.Max(source.b, minimum.b * strength),
+            source.a
+        );
 
-            if (Camera.main != null)
+        return Color.Lerp(source, target, blend);
+    }
+
+    private void UpdateLightingAndSky(
+        bool insideCave,
+        bool bossCave)
+    {
+        Camera view = Camera.main;
+
+        if (bossCave)
+        {
+            if (directionalSun)
             {
-                Camera.main.clearFlags = CameraClearFlags.SolidColor;
-                Camera.main.backgroundColor = new Color(0.015f, 0.035f, 0.065f);
+                directionalSun.intensity = 0f;
+            }
+
+            if (view)
+            {
+                view.clearFlags = CameraClearFlags.SolidColor;
+                view.backgroundColor =
+                    new Color(0.015f, 0.035f, 0.065f);
             }
 
             return;
@@ -75,39 +159,119 @@ public class DayNightManager : MonoBehaviour
 
         float timePercent = currentTimeOfDay / 24f;
 
-        if (directionalSun != null)
-        {
-            directionalSun.transform.rotation = Quaternion.Euler((timePercent * 360f) - 90f, 170f, 0f);
+        float snowBlend =
+            snowAmbience ? snowAmbience.SnowBlend : 0f;
 
-            float sunIntensity = Mathf.Clamp01(Mathf.Sin(timePercent * Mathf.PI));
-            directionalSun.intensity = sunIntensity * 1.2f;
+        float daylight =
+            Mathf.Clamp01(Mathf.Sin(timePercent * Mathf.PI));
+
+        if (directionalSun)
+        {
+            directionalSun.transform.rotation =
+                Quaternion.Euler(
+                    timePercent * 360f - 90f,
+                    170f,
+                    0f
+                );
+
+            directionalSun.intensity =
+                daylight * Mathf.Lerp(
+                    1.2f,
+                    snowSunIntensity,
+                    snowBlend
+                );
         }
 
-        float skyBlend = Mathf.Clamp01(Mathf.Sin(timePercent * Mathf.PI));
-        RenderSettings.ambientSkyColor = Color.Lerp(nightSkyColor, daySkyColor, skyBlend);
-        RenderSettings.ambientEquatorColor = Color.Lerp(nightEquatorColor, dayEquatorColor, skyBlend);
+        Color baseSky = Color.Lerp(
+            Color.Lerp(nightSkyColor, daySkyColor, daylight),
+            Color.Lerp(snowNightSky, snowDaySky, daylight),
+            snowBlend
+        );
 
-        if(Camera.main != null)
+        Color baseEquator = Color.Lerp(
+            Color.Lerp(
+                nightEquatorColor,
+                dayEquatorColor,
+                daylight
+            ),
+            Color.Lerp(
+                snowNightEquator,
+                snowDayEquator,
+                daylight
+            ),
+            snowBlend
+        );
+
+        float hoursFromNoon =
+            Mathf.Abs(currentTimeOfDay - 12f);
+
+        float night = insideCave
+            ? 0f
+            : Mathf.SmoothStep(
+                0f,
+                1f,
+                Mathf.InverseLerp(
+                    6f,
+                    8.5f,
+                    hoursFromNoon
+                )
+            );
+
+        RenderSettings.ambientSkyColor = Lift(
+            baseSky,
+            moonlitTerrain,
+            nightBrightness,
+            night
+        );
+
+        RenderSettings.ambientEquatorColor = Lift(
+            baseEquator,
+            moonlitObjects,
+            nightBrightness,
+            night
+        );
+
+        if (night > 0f || lifted)
         {
-            Camera.main.clearFlags = CameraClearFlags.SolidColor;
-            Camera.main.backgroundColor = Color.Lerp(nightSkyColor, daySkyColor, skyBlend);
+            RenderSettings.ambientGroundColor = Lift(
+                originalGround,
+                moonlitUndersides,
+                nightBrightness,
+                night
+            );
+        }
+
+        lifted = night > 0f && nightBrightness > 0f;
+
+        if (view)
+        {
+            view.clearFlags = CameraClearFlags.SolidColor;
+
+            view.backgroundColor = Lift(
+                baseSky,
+                moonlitSky,
+                Mathf.Min(1f, nightBrightness),
+                night
+            );
         }
     }
 
-    /// Updates the day and time UI elements.
-    /// Displays the current day number and formats the time as hours and minutes.
     private void UpdateUI()
     {
-        if (dayText != null)
+        if (dayText)
         {
-            dayText.text = "Day " + currentDay;
+            dayText.text = "DAY " + currentDay;
         }
 
-        if (timeText != null)
+        if (timeText)
         {
-            int hours = Mathf.FloorToInt(currentTimeOfDay);
-            int minutes = Mathf.FloorToInt((currentTimeOfDay - hours) * 60f);
-            timeText.text = string.Format("{0:00}:{1:00}", hours, minutes);
+            int totalMinutes =
+                Mathf.FloorToInt(currentTimeOfDay * 60f);
+
+            int hours = (totalMinutes / 60) % 24;
+            int minutes = totalMinutes % 60;
+
+            timeText.text = $"{hours:00}:{minutes:00}";
         }
     }
 }

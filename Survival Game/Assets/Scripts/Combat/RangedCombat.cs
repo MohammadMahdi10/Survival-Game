@@ -7,7 +7,6 @@ public class RangedCombat : MonoBehaviour
     public Transform Camera;
     public GameObject projectile;
     public WeaponStats weaponStats;
-    public EquipmentManager equipment;
     public float speed;
     public float attackCooldownTime = 1f;
     private bool attackReady = true;
@@ -15,16 +14,9 @@ public class RangedCombat : MonoBehaviour
     private bool isCharging = false;
     private float chargeTime = 0f;
 
-    void Update()
+    public void Attack(WeaponData stats)
     {
-        WeaponData stats = weaponStats.GetStats(equipment.Equipped);
-
-        // Allow unarmed attacks.
-        if (stats == null)
-        {
-            stats = new WeaponData(1, DamageType.Physical, 1f, 90f, 1f, false);
-        }
-
+        
         if (Input.GetMouseButtonDown(0) && attackReady && stats.isRanged)
         {
             isCharging = true;

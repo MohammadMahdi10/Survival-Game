@@ -2,7 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-public class ProceduralSwampWater : MonoBehaviour {
+public class ProceduralSwampWater : MonoBehaviour
+{
     [Header("References")]
     [SerializeField] private ProceduralBiomeGenerator biomeGenerator;
     [SerializeField] private Material swampWaterMaterial;
@@ -13,7 +14,7 @@ public class ProceduralSwampWater : MonoBehaviour {
 
     [Header("World Limits")]
     [SerializeField] private float kingdomExclusionRadius = 350f;
-    [SerializeField] private float playableRadius = 1950f;
+
 
     public bool ReadyForStreaming => swampWaterMaterial != null && meshSpacing > 0f;
 
@@ -29,19 +30,23 @@ public class ProceduralSwampWater : MonoBehaviour {
 
     public void PopulateTile(Terrain tile, Vector2 centre, float radius)
     {
-        GenerateWaterTile(tile, tile.transform, centre, radius);
+        if (ReadyForStreaming && biomeGenerator) GenerateWaterTile(tile, tile.transform, centre);
     }
 
     [ContextMenu("Generate Swamp Water")]
-    public void GenerateSwampWater() {
-        if (biomeGenerator == null || swampWaterMaterial == null || meshSpacing <= 0f) {
+    public void GenerateSwampWater()
+    {
+        if (biomeGenerator == null || swampWaterMaterial == null || meshSpacing <= 0f)
+        {
             return;
         }
 
         Terrain[] terrains = { biomeGenerator.snowTerrain, biomeGenerator.plainsTerrain, biomeGenerator.desertTerrain, biomeGenerator.swampTerrain };
 
-        foreach (Terrain terrain in terrains) {
-            if (terrain == null || terrain.terrainData == null) {
+        foreach (Terrain terrain in terrains)
+        {
+            if (terrain == null || terrain.terrainData == null)
+            {
                 return;
             }
         }
@@ -51,7 +56,8 @@ public class ProceduralSwampWater : MonoBehaviour {
         float maxX = float.NegativeInfinity;
         float maxZ = float.NegativeInfinity;
 
-        foreach (Terrain terrain in terrains) {
+        foreach (Terrain terrain in terrains)
+        {
             Vector3 origin = terrain.transform.position;
             Vector3 size = terrain.terrainData.size;
 
@@ -65,8 +71,10 @@ public class ProceduralSwampWater : MonoBehaviour {
 
         Transform previous = transform.Find("GeneratedSwampWater");
 
-        if (previous != null) {
-            if (Application.isPlaying) {
+        if (previous != null)
+        {
+            if (Application.isPlaying)
+            {
                 Destroy(previous.gameObject);
             }
             else
@@ -78,8 +86,9 @@ public class ProceduralSwampWater : MonoBehaviour {
         GameObject container = new GameObject("GeneratedSwampWater");
         container.transform.SetParent(transform, false);
 
-        foreach (Terrain terrain in terrains) {
-            GenerateWaterTile(terrain, container.transform, worldCentre, playableRadius);
+        foreach (Terrain terrain in terrains)
+        {
+            GenerateWaterTile(terrain, container.transform, worldCentre);
         }
     }
 
@@ -89,101 +98,85 @@ public class ProceduralSwampWater : MonoBehaviour {
     public Material SwampWaterMaterial => swampWaterMaterial;
     public float MinimumSwampWeight => minimumSwampWeight;
 
-    private float GetGroundY(Terrain terrain, float worldX, float worldZ) {
-        Vector3 origin = terrain.transform.position;
-        Vector3 size = terrain.terrainData.size;
-
-        float u = Mathf.Clamp01((worldX - origin.x) / size.x);
-        float v = Mathf.Clamp01((worldZ - origin.z) / size.z);
-
-        return terrain.terrainData.GetInterpolatedHeight(u, v) + origin.y;
-    }
-
-    public static Color GetWaterVertexColour(float groundY, float level) {
+    public static Color GetWaterVertexColour(float groundY, float level)
+    {
         float alpha = Mathf.Clamp01((level - groundY) / DepthForFullOpacity);
         return new Color(1f, 1f, 1f, alpha);
     }
 
-    private bool IsInsideWaterRange(Vector2 point, Vector2 worldCentre, float radius) {
-        float distance = Vector2.Distance(point, worldCentre);
-        return distance >= kingdomExclusionRadius && distance <= radius;
+    public static void PrepareAnimatedWater(Mesh mesh, List<Vector3> vertices, float width, float length)
+    {
+        var edges = new List<Vector2>(vertices.Count);
+        for (int i = 0; i < vertices.Count; i++)
+        {
+            Vector3 v = vertices[i];
+            float distance = Mathf.Min(Mathf.Min(v.x, width - v.x), Mathf.Min(v.z, length - v.z));
+            edges.Add(new Vector2(distance <= 0.01f ? 1f : 0f, 0f));
+        }
+        mesh.SetUVs(1, edges);
+        Bounds bounds = mesh.bounds;
+        bounds.Expand(new Vector3(0f, 0.52f, 0f));
+        mesh.bounds = bounds;
     }
 
-    private void GenerateWaterTile(Terrain terrain, Transform parent, Vector2 worldCentre, float radius) {
+    private void GenerateWaterTile(Terrain terrain, Transform parent, Vector2 worldCentre)
+    {
         Vector3 origin = terrain.transform.position;
         Vector3 terrainSize = terrain.terrainData.size;
 
-        int cellsX = Mathf.CeilToInt(terrainSize.x / meshSpacing);
-        int cellsZ = Mathf.CeilToInt(terrainSize.z / meshSpacing);
-
+        float pitch = 250f / Mathf.Clamp(Mathf.CeilToInt(250f / Mathf.Max(2f, meshSpacing)), 1, 125);
+        int cellsX = Mathf.Max(1, Mathf.RoundToInt(terrainSize.x / pitch));
+        int cellsZ = Mathf.Max(1, Mathf.RoundToInt(terrainSize.z / pitch));
         float stepX = terrainSize.x / cellsX;
         float stepZ = terrainSize.z / cellsZ;
-
         float level = biomeGenerator.SwampWaterLevel;
-        float localWaterY = level - origin.y;
-
-        List<Vector3> vertices = new List<Vector3>();
-        List<Vector2> uvs = new List<Vector2>();
-        List<Color> colours = new List<Color>();
-        List<int> triangles = new List<int>();
-
-        for (int z = 0; z < cellsZ; z++) {
-            for (int x = 0; x < cellsX; x++) {
-                float x0 = origin.x + x * stepX;
-                float x1 = x0 + stepX;
-                float z0 = origin.z + z * stepZ;
-                float z1 = z0 + stepZ;
-
-                Vector2 centre = new Vector2((x0 + x1) * 0.5f, (z0 + z1) * 0.5f);
-
-                if (!IsInsideWaterRange(centre, worldCentre, radius)) {
-                    continue;
-                }
-
-                biomeGenerator.GetBiomeBlend(centre.x, centre.y, out float snow, out float plains, out float desert, out float swamp);
-
-                if (swamp < minimumSwampWeight) {
-                    continue;
-                }
-
-                float y00 = GetGroundY(terrain, x0, z0);
-                float y10 = GetGroundY(terrain, x1, z0);
-                float y01 = GetGroundY(terrain, x0, z1);
-                float y11 = GetGroundY(terrain, x1, z1);
-
-                float lowest = Mathf.Min(Mathf.Min(y00, y10), Mathf.Min(y01, y11));
-
-                if (lowest >= level - GroundClearance) {
-                    continue;
-                }
-
-                int index = vertices.Count;
-
-                vertices.Add(new Vector3(x0 - origin.x, localWaterY, z0 - origin.z));
-                vertices.Add(new Vector3(x1 - origin.x, localWaterY, z0 - origin.z));
-                vertices.Add(new Vector3(x0 - origin.x, localWaterY, z1 - origin.z));
-                vertices.Add(new Vector3(x1 - origin.x, localWaterY, z1 - origin.z));
-
-                uvs.Add(new Vector2(x0 / 10f, z0 / 10f));
-                uvs.Add(new Vector2(x1 / 10f, z0 / 10f));
-                uvs.Add(new Vector2(x0 / 10f, z1 / 10f));
-                uvs.Add(new Vector2(x1 / 10f, z1 / 10f));
-
-                colours.Add(GetWaterVertexColour(y00, level));
-                colours.Add(GetWaterVertexColour(y10, level));
-                colours.Add(GetWaterVertexColour(y01, level));
-                colours.Add(GetWaterVertexColour(y11, level));
-
-                triangles.Add(index);
-                triangles.Add(index + 2);
-                triangles.Add(index + 1);
-                triangles.Add(index + 1);
-                triangles.Add(index + 2);
-                triangles.Add(index + 3);
+        var vertices = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var colours = new List<Color>();
+        var triangles = new List<int>();
+        int stride = cellsX + 1;
+        var heights = new float[stride * 2];
+        var ids = new int[stride * 2];
+        int Point(int x, int z)
+        {
+            int k = (z & 1) * stride + x;
+            if (ids[k] > 0) return ids[k] - 1;
+            float lx = x == cellsX ? terrainSize.x : x * stepX;
+            float lz = z == cellsZ ? terrainSize.z : z * stepZ;
+            vertices.Add(new Vector3(lx, level - origin.y, lz));
+            uvs.Add(new Vector2(origin.x + lx, origin.z + lz) * 0.1f);
+            colours.Add(GetWaterVertexColour(heights[k], level));
+            ids[k] = vertices.Count;
+            return vertices.Count - 1;
+        }
+        for (int z = 0; z <= cellsZ; z++)
+        {
+            int row = (z & 1) * stride;
+            int prev = stride - row;
+            for (int x = 0; x <= cellsX; x++)
+            {
+                heights[row + x] = origin.y + terrain.terrainData.GetInterpolatedHeight(
+                    (float)x / cellsX, (float)z / cellsZ);
+                ids[row + x] = 0;
+            }
+            if (z == 0) continue;
+            for (int x = 0; x < cellsX; x++)
+            {
+                float low = Mathf.Min(Mathf.Min(heights[row + x], heights[row + x + 1]),
+                    Mathf.Min(heights[prev + x], heights[prev + x + 1]));
+                if (low >= level - GroundClearance) continue;
+                Vector2 centre = new Vector2(origin.x + (x + .5f) * stepX, origin.z + (z - .5f) * stepZ);
+                if ((centre - worldCentre).sqrMagnitude < kingdomExclusionRadius * kingdomExclusionRadius) continue;
+                biomeGenerator.GetBiomeBlend(centre.x, centre.y, out _, out _, out _, out float swamp);
+                if (swamp < minimumSwampWeight) continue;
+                int a = Point(x, z - 1), b = Point(x + 1, z - 1), c = Point(x, z), d = Point(x + 1, z);
+                triangles.Add(a); triangles.Add(c); triangles.Add(b);
+                triangles.Add(b); triangles.Add(c); triangles.Add(d);
             }
         }
 
-        if (vertices.Count == 0) {
+        if (vertices.Count == 0)
+        {
             return;
         }
 
@@ -196,13 +189,15 @@ public class ProceduralSwampWater : MonoBehaviour {
         mesh.SetTriangles(triangles, 0);
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
+        PrepareAnimatedWater(mesh, vertices, terrainSize.x, terrainSize.z);
 
         GameObject waterObject = new GameObject("SwampWater");
         waterObject.transform.SetParent(parent, false);
         waterObject.transform.position = origin;
 
         waterObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-        waterObject.AddComponent<MeshRenderer>().sharedMaterial = swampWaterMaterial;
+        MeshRenderer waterRenderer = waterObject.AddComponent<MeshRenderer>();
+        waterRenderer.sharedMaterial = swampWaterMaterial;
+        waterRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 }
-

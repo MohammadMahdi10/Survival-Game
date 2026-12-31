@@ -1734,9 +1734,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   biomeType: 0
   maxHealth: 30
+  scaleWithDifficulty: 0
   dropsItem: 1
   dropItem: 8
   healthFillImage: {fileID: 8416547094629900554}
+  healthBarShowDistance: 20
   isMiniBoss: 0
   isFinalBoss: 0
   worldDifficultyManager: {fileID: 0}
@@ -1767,6 +1769,16 @@ MonoBehaviour:
   skittish: 0
   spotDistance: 8
   fleeTime: 5
+  hasDeathAnimation: 1
+  deathTriggerName: Die
+  tipOverOnDeath: 0
+  deathDestroyDelay: 2
+  hasEatingAnimation: 1
+  eatingBoolName: Eating
+  eatChance: 0.5
+  hasJumpAnimation: 0
+  jumpTriggerName: Jump
+  jumpCooldown: 8
   animator: {fileID: 2260095677552863765}
 --- !u!1 &3656767639304582317
 GameObject:
