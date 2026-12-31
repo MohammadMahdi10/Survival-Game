@@ -2,12 +2,11 @@ using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-/// Tracks which of the nine hotbar slots is selected. The selected slot is the
-/// item in the player's hand. Selection lives here, separate from the inventory
-/// data, so the inventory only stores items and has no idea what is "held".
 public class Hotbar : MonoBehaviour
 {
     [SerializeField] private GridInventory inventory;
+
+    public GridInventory Inventory => inventory;
 
     public int SelectedIndex { get; private set; }
     public event Action SelectionChanged;
@@ -16,8 +15,6 @@ public class Hotbar : MonoBehaviour
 
     private void Update()
     {
-        // While the menu is open the cursor is unlocked. Number keys and the
-        // scroll wheel must not change the held item behind the menu.
         if (Cursor.lockState != CursorLockMode.Locked) return;
 
         var keyboard = Keyboard.current;
@@ -25,7 +22,6 @@ public class Hotbar : MonoBehaviour
         {
             for (int i = 0; i < GridInventory.HotbarSize; i++)
             {
-                // Digit1..Digit9 are consecutive keys, so one loop covers all slots.
                 if (keyboard[(Key)((int)Key.Digit1 + i)].wasPressedThisFrame)
                 {
                     Select(i);
@@ -43,7 +39,6 @@ public class Hotbar : MonoBehaviour
         }
     }
 
-    /// Selects a slot, wrapping around at both ends so scrolling never gets stuck.
     public void Select(int index)
     {
         index = (index + GridInventory.HotbarSize) % GridInventory.HotbarSize;

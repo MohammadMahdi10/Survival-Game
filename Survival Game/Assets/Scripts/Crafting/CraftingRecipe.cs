@@ -1,18 +1,44 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// A shaped recipe: a small pattern of items that must be placed in the crafting
-/// grid. Written as text rows so it can be read at a glance, e.g.
-///   "S" / "S" / "W"  = two stones stacked above a piece of wood.
-/// Position in the grid does not matter, only the shape, and the shape may be
-/// mirrored. That is how Minecraft recipes behave and what players expect.
 public class CraftingRecipe
 {
     public readonly ItemType result;
     public readonly int resultCount;
-    public readonly ItemType? unlockedBy;   // null = known from the start
+    public readonly ItemType? unlockedBy;
 
-    private readonly ItemType?[,] pattern;  // [row, column]; null = the cell must be empty
+    private readonly ItemType?[,] pattern;
+    private readonly ItemType? looseItem;
+    private readonly int looseCost;
+
+    public CraftingRecipe(ItemType result, ItemType ingredient, int cost, int resultCount = 1)
+    {
+        this.result = result;
+        this.resultCount = resultCount;
+        looseItem = ingredient;
+        looseCost = cost;
+    }
+
+    public void Consume(ItemStack[] grid)
+    {
+        int remaining = looseCost;
+        for (int i = 0; i < grid.Length; i++)
+        {
+            if (grid[i].IsEmpty) continue;
+            int take = 1;
+            if (looseItem.HasValue)
+            {
+                int occupiedAfter = 0;
+                for (int j = i + 1; j < grid.Length; j++)
+                    if (!grid[j].IsEmpty) occupiedAfter++;
+                take = Mathf.Min(grid[i].count, remaining - occupiedAfter);
+                remaining -= take;
+            }
+            grid[i].count -= take;
+            if (grid[i].count == 0) grid[i] = ItemStack.Empty;
+        }
+    }
+
     private readonly int rows;
     private readonly int columns;
 
@@ -40,10 +66,21 @@ public class CraftingRecipe
         }
     }
 
-    /// Does the grid (row-major, size x size) hold exactly this shape?
     public bool Matches(ItemStack[] grid, int size)
     {
-        // Find the box around the placed items, so the shape can sit anywhere.
+        if (looseItem.HasValue)
+        {
+            int occupied = 0;
+            int total = 0;
+            foreach (var slot in grid)
+            {
+                if (slot.IsEmpty) continue;
+                if (slot.type != looseItem.Value || ++occupied > looseCost) return false;
+                total += slot.count;
+            }
+            return total >= looseCost;
+        }
+
         int minR = size, maxR = -1, minC = size, maxC = -1;
         for (int r = 0; r < size; r++)
             for (int c = 0; c < size; c++)
@@ -53,7 +90,7 @@ public class CraftingRecipe
                 minC = Mathf.Min(minC, c); maxC = Mathf.Max(maxC, c);
             }
 
-        if (maxR < 0) return false; // empty grid
+        if (maxR < 0) return false;
         if (maxR - minR + 1 != rows || maxC - minC + 1 != columns) return false;
 
         return Fits(grid, size, minR, minC, false) || Fits(grid, size, minR, minC, true);

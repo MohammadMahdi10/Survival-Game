@@ -2,9 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-/// Holds all crafting recipes and decides which ones the player has unlocked.
-/// Recipes are data in one list, so a new sword is a single added line and
-/// needs no change to the crafting grid or its UI.
 public class CraftingManager : MonoBehaviour
 {
     [SerializeField] private GridInventory backpack;
@@ -22,16 +19,24 @@ public class CraftingManager : MonoBehaviour
             {
                 recipes = new List<CraftingRecipe>
                 {
-                    // Blade pieces stacked above a handle, as in Minecraft.
-                    // Wood stands in for the handle and stone for the blade until real parts exist.
+                    new CraftingRecipe(ItemType.WoodBlock, ItemType.Wood, 2),
+                    new CraftingRecipe(ItemType.WoodWall, new[] { "B" },
+                        new() { ['B'] = ItemType.WoodBlock }, resultCount: 4),
+                    new CraftingRecipe(ItemType.WoodStairs, new[] { "B ", " B" },
+                        new() { ['B'] = ItemType.WoodBlock }, resultCount: 4),
+                    new CraftingRecipe(ItemType.WoodStairs, new[] { "B  ", "   ", "  B" },
+                        new() { ['B'] = ItemType.WoodBlock }, resultCount: 4),
+                    new CraftingRecipe(ItemType.WoodDoor, new[] { "BBB" },
+                        new() { ['B'] = ItemType.WoodBlock }),
+                    new CraftingRecipe(ItemType.WoodDoor, new[] { "B", "B", "B" },
+                        new() { ['B'] = ItemType.WoodBlock }),
+
                     new CraftingRecipe(ItemType.BasicSword, new[] { "S", "S", "W" },
                         new() { ['S'] = ItemType.PlainsStone, ['W'] = ItemType.Wood }),
 
                     new CraftingRecipe(ItemType.FireSword, new[] { "D", "D", "W" },
                         new() { ['D'] = ItemType.DesertStone, ['W'] = ItemType.Wood }),
 
-                    // Demo of discovery: this recipe only works once Plains Stone has been picked up.
-                    // Placeholder condition, change it to whatever should teach the player the recipe.
                     new CraftingRecipe(ItemType.WaterBucket, new[] { "WSW", " W " },
                         new() { ['W'] = ItemType.Wood, ['S'] = ItemType.PlainsStone },
                         unlockedBy: ItemType.PlainsStone),
@@ -41,8 +46,6 @@ public class CraftingManager : MonoBehaviour
         }
     }
 
-    /// Finds the recipe that fits the grid, whether or not it is unlocked, so
-    /// the UI can tell "no such recipe" apart from "not discovered yet".
     public CraftingRecipe FindMatch(ItemStack[] grid, int size)
     {
         foreach (var recipe in Recipes)
@@ -61,8 +64,6 @@ public class CraftingManager : MonoBehaviour
 
     private void OnDisable() => backpack.Changed -= RecordSeenItems;
 
-    /// Remembers every item type the player has ever held. Once an item is seen,
-    /// any recipe waiting on it unlocks, and the player is told.
     private void RecordSeenItems()
     {
         for (int i = 0; i < backpack.SlotCount; i++)

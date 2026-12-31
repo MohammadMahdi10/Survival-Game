@@ -1,20 +1,17 @@
 using TMPro;
 using UnityEngine;
 
-/// Draws the crafting grid and output slot, and the preview text. Players
-/// have to discover recipes by experimenting, so the preview shows what a
-/// combination makes and its stats before they commit to crafting.
 public class CraftingGridUI : MonoBehaviour
 {
     [SerializeField] private CraftingGrid grid;
     [SerializeField] private CursorStack cursorStack;
     [SerializeField] private GridInventory inventory;
-    [SerializeField] private WeaponStats weaponStats;   // optional: for the stats preview
+    [SerializeField] private WeaponStats weaponStats;
     [SerializeField] private TMP_Text previewText;
     [SerializeField] private float slotSize = 90f;
     [SerializeField] private float spacing = 8f;
     [SerializeField] private float outputGap = 120f;
-    [Range(0f, 1f)] [SerializeField] private float verticalPosition = 0.75f;
+    [Range(0f, 1f)][SerializeField] private float verticalPosition = 0.75f;
 
     private InventorySlotUI[] gridSlots;
     private InventorySlotUI outputSlot;
@@ -30,8 +27,6 @@ public class CraftingGridUI : MonoBehaviour
         Refresh();
     }
 
-    /// Items left in the grid when the page closes go back to the inventory,
-    /// or onto the ground if it is full, so nothing is lost by switching tabs.
     private void OnDisable()
     {
         grid.Changed -= Refresh;
@@ -75,7 +70,6 @@ public class CraftingGridUI : MonoBehaviour
             gridSlots[i] = slot;
         }
 
-        // The output sits level with the middle row. Clicking it crafts.
         outputSlot = InventorySlotUI.Create(area, slotSize, -2, true);
         outputSlot.OnClick = (_, right) =>
         {
@@ -111,11 +105,11 @@ public class CraftingGridUI : MonoBehaviour
         else if (grid.Output.IsEmpty)
             previewText.text = "Recipe not discovered yet";
         else
-            previewText.text = ItemInfo.GetName(match.result) + StatsLine(match.result);
+            previewText.text = ItemInfo.GetName(match.result) +
+                (match.resultCount > 1 ? " × " + match.resultCount : "") +
+                (ItemInfo.IsBuildingPiece(match.result) ? "" : StatsLine(match.result));
     }
 
-    /// Weapon stats come from WeaponStats, the single source of truth for combat,
-    /// so the preview can never disagree with what the sword actually does.
     private string StatsLine(ItemType item)
     {
         if (weaponStats == null) return "";
