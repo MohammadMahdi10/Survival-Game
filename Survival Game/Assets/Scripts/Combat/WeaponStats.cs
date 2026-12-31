@@ -43,12 +43,6 @@ public class WeaponStats : MonoBehaviour
 {
     private Dictionary<ItemType, WeaponData> weaponStats;
 
-    [Header("Hardcore Mode")]
-    [SerializeField] private DayNightManager dayNightManager;
-    [SerializeField] private float hardcoreDamageMultiplier = 0.75f;
-
-
-
     /// Creates weapon statistics only when first accessed.
     /// Keeping weapon data in one dictionary makes it easier
     /// to add new weapons without duplicating their statistics.
@@ -124,10 +118,6 @@ public class WeaponStats : MonoBehaviour
         }
 
         float damage = data.TotalDamage;
-
-        if (dayNightManager != null && dayNightManager.hardcoreMode) {
-            damage *= hardcoreDamageMultiplier;
-        }
 
         return damage;
     }

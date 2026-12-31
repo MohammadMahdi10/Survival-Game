@@ -12,11 +12,6 @@ public class MeleeCombat : MonoBehaviour
     public float attackAngle = 120f;
 
     public WeaponStats weaponStats;
-    public EquipmentManager equipment;
-
-    [Header("Hardcore Mode")]
-    public DayNightManager dayNightManager;
-    public float hardcoreDamageMultiplier = 0.75f;
 
     [Header("World Difficulty")]
     public WorldDifficultyManager worldDifficultyManager;
@@ -27,7 +22,7 @@ public class MeleeCombat : MonoBehaviour
     /// Checks for a left mouse click to trigger a melee attack.
     /// Only attacks when the cursor is locked to prevent clicks
     /// on inventory or menu buttons from triggering attacks.
-    void Update()
+    public void Attack(WeaponData stats)
     {
         if (ExplorationMap.MapOpen)
             return;
@@ -37,23 +32,13 @@ public class MeleeCombat : MonoBehaviour
         {
             if (attackReady)
             {
-                DetectHit();
+                DetectHit(stats);
             }
         }
     }
 
-    void DetectHit()
+    void DetectHit(WeaponData stats)
     {
-
-        WeaponData stats = equipment.HasEquipped
-        ? weaponStats.GetStats(equipment.Equipped)
-        : null;
-
-        // Allow unarmed attacks.
-        if (stats == null)
-        {
-            stats = new WeaponData(1, DamageType.Physical, 2.2f, 120f, 0.2f, false);
-        }
 
         if (!stats.isRanged)
         {
@@ -95,12 +80,6 @@ public class MeleeCombat : MonoBehaviour
     void ApplyDamage(EnemyHealth enemy, WeaponData stats)
     {
         float damage = stats.damageMultiplier * weaponStats.TypeMultiplier(stats.damageType, enemy.biomeType);
-
-        if (dayNightManager != null &&
-            dayNightManager.hardcoreMode)
-        {
-            damage *= hardcoreDamageMultiplier;
-        }
 
         if (worldDifficultyManager != null)
         {
