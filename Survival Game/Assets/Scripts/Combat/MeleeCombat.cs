@@ -43,6 +43,7 @@ public class MeleeCombat : MonoBehaviour
         if (!stats.isRanged)
         {
             StartCoroutine(attackCooldown(stats.attackCooldown));
+            SwingEvents.Raise();
 
 
             // Finds every collider within attack range.

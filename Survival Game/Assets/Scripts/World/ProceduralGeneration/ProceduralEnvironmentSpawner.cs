@@ -215,7 +215,61 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
         InvokeRepeating(nameof(UpdateChunkVisibility), chunkUpdateInterval, chunkUpdateInterval);
     }
 
-    private void SpawnPlainsTrees(Terrain[] terrains, Vector2 worldCentre, System.Random random, float minX, float maxX, float minZ, float maxZ)
+    // Keep the snow-specific item when the furnace items have been merged.
+    private static readonly ItemType SnowRockDrop = ResolveSnowRockDrop();
+
+    private static ItemType ResolveSnowRockDrop()
+    {
+        return System.Enum.TryParse<ItemType>("IceStone", out var iceStone)
+            ? iceStone : ItemType.PlainsStone;
+    }
+
+    private void AttachGathering(GameObject obj, ItemType drop)
+    {
+        if (!Application.isPlaying || !obj) return;
+        Vector3 pos = obj.transform.position;
+        if (streaming && runtimeRadius > 0f &&
+            (new Vector2(pos.x, pos.z) - biomeGenerator.WorldCentre).sqrMagnitude > runtimeRadius * runtimeRadius)
+            return;
+
+        // Already-configured prefabs must not receive two harvesting systems.
+        if (obj.GetComponent("GatherableResource") || obj.GetComponent("RockDeposit")) return;
+        GatherableResource.Attach(obj, drop);
+    }
+
+    // The scatterer creates the rocks itself. Record each parent's initial
+    // child count so only the roots added by this call become mineable.
+    private void SpawnPlainsRocks(Terrain[] terrains, Vector2 centre, System.Random rng,
+        int budget, bool sceneryOnly)
+    {
+        if (!Application.isPlaying || sceneryOnly)
+        {
+            PlainsRockScatter.Spawn(terrains, centre, rng, rockPrefabs, budget, biomeGenerator,
+                plainsTreePositions, kingdomExclusionRadius, GetVegetationParent);
+            return;
+        }
+
+        var starts = new Dictionary<Transform, int>();
+        Transform ParentForRock(float x, float z, bool isTree)
+        {
+            Transform parent = GetVegetationParent(x, z, isTree);
+            if (!isTree && parent && !starts.ContainsKey(parent))
+                starts.Add(parent, parent.childCount);
+            return parent;
+        }
+
+        PlainsRockScatter.Spawn(terrains, centre, rng, rockPrefabs, budget, biomeGenerator,
+            plainsTreePositions, kingdomExclusionRadius, ParentForRock);
+        foreach (var pair in starts)
+        {
+            int end = pair.Key.childCount;
+            for (int i = pair.Value; i < end; i++)
+                AttachGathering(pair.Key.GetChild(i).gameObject, ItemType.PlainsStone);
+        }
+    }
+
+    private void SpawnPlainsTrees(Terrain[] terrains, Vector2 worldCentre, System.Random random,
+        float minX, float maxX, float minZ, float maxZ, bool sceneryOnly = false)
     {
         plainsTreePositions.Clear();
 
@@ -343,6 +397,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                         new Vector3(scale, scale * height, scale)
                     );
 
+                    if (!sceneryOnly) AttachGathering(tree, ItemType.Wood);
                     if (streamedTreeParent && ambience)
                         ambience.RegisterTree(tree, terrain, position);
                     plainsTreePositions.Add(point);
@@ -416,11 +471,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
         SpawnPlainsTrees(terrains, worldCentre, random, minX, maxX, minZ, maxZ);
 
-        PlainsRockScatter.Spawn(
-            terrains, worldCentre, random, rockPrefabs,
-            Mathf.RoundToInt(rockCount * GetPlayableAreaMultiplier()),
-            biomeGenerator, plainsTreePositions, kingdomExclusionRadius, GetVegetationParent
-        );
+        SpawnPlainsRocks(terrains, worldCentre, random,
+            Mathf.RoundToInt(rockCount * GetPlayableAreaMultiplier()), false);
 
         GameObject preview = new GameObject("SnowPreview");
         preview.transform.SetParent(container.transform, false);
@@ -469,8 +521,8 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     Rect cell = new Rect(centre.x + 250f * x, centre.y + 250f * z, 250f, 250f);
                     detailSeed = TileSeed(key);
                     tileBudgetMultiplier = 0.01f;
-                    SpawnSnowTreesByChunk(ground, centre, key);
-                    SpawnSnowRockClusters(ground, centre, cell);
+                    SpawnSnowTreesByChunk(ground, centre, key, streaming);
+                    SpawnSnowRockClusters(ground, centre, cell, streaming);
                 }
         }
         finally
@@ -507,7 +559,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
     private void SpawnSnowRockClusters(
         Terrain[] terrains,
-        Vector2 worldCentre, Rect? previewCell = null)
+        Vector2 worldCentre, Rect? previewCell = null, bool sceneryOnly = false)
     {
         if (snowRockPrefabs == null ||
             snowRockPrefabs.Length == 0 ||
@@ -839,6 +891,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     point.y - bounds.center.z
                 );
 
+                if (!sceneryOnly) AttachGathering(rock, SnowRockDrop);
                 placedRocks.Add(point);
                 placedRadii.Add(radius);
 
@@ -919,7 +972,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
     private void SpawnSnowTreesByChunk(
     Terrain[] terrains,
-    Vector2 worldCentre, Vector2Int? previewKey = null)
+    Vector2 worldCentre, Vector2Int? previewKey = null, bool sceneryOnly = false)
     {
         snowTreePositions.Clear();
 
@@ -1163,6 +1216,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                             targetHeight
                         );
 
+                        if (!sceneryOnly) AttachGathering(instance, ItemType.Wood);
                         snowTreePositions.Add(point);
                         localTrees.Add(point);
                     }
@@ -1580,6 +1634,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
             Vector3 position = new Vector3(p.x, y - sink, p.y) - yaw * (bottom * scale);
             GameObject obj = Instantiate(prefab, position, yaw * prefab.transform.localRotation, parent);
             obj.transform.localScale = prefab.transform.localScale * scale;
+            if (rock && !sceneryOnly) AttachGathering(obj, ItemType.DesertStone);
             if (grass || sceneryOnly)
                 foreach (Collider obstacle in obj.GetComponentsInChildren<Collider>(true)) obstacle.enabled = false;
             if (grass)
@@ -1860,16 +1915,13 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
         try
         {
-            SpawnPlainsTrees(terrains, worldCentre, random, minX, maxX, minZ, maxZ);
+            SpawnPlainsTrees(terrains, worldCentre, random, minX, maxX, minZ, maxZ, sceneryOnly);
 
-            SpawnSnowTreesByChunk(terrains, worldCentre);
+            SpawnSnowTreesByChunk(terrains, worldCentre, null, sceneryOnly);
 
-            PlainsRockScatter.Spawn(
-                terrains, worldCentre, DetailRandom(1009), rockPrefabs,
-                DetailBudget(rockCount, 101), biomeGenerator,
-                plainsTreePositions, kingdomExclusionRadius, GetVegetationParent
-            );
-            SpawnSnowRockClusters(terrains, worldCentre);
+            SpawnPlainsRocks(terrains, worldCentre, DetailRandom(1009),
+                DetailBudget(rockCount, 101), sceneryOnly);
+            SpawnSnowRockClusters(terrains, worldCentre, null, sceneryOnly);
             PlaceDesertTerrain(tile, details.transform, sceneryOnly);
             PlaceSwampTerrain(tile, trees.transform, details.transform, sceneryOnly);
             ClearReservedGround(trees.transform, sceneryOnly);
@@ -2058,6 +2110,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     Vector3 pos = new Vector3(point.x, level + dy - sink, point.y) - rot * (foot * scale);
                     var obj = Instantiate(prefab, pos, rot * prefab.transform.localRotation, tree ? trees : details);
                     obj.transform.localScale = prefab.transform.localScale * scale;
+                    if (tree && !sceneryOnly) AttachGathering(obj, ItemType.Wood);
                     if (small || sceneryOnly)
                         foreach (Collider col in obj.GetComponentsInChildren<Collider>(true)) col.enabled = false;
                     if (small)

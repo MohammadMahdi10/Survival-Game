@@ -4,154 +4,247 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-/// One visual inventory slot: background, item colour tile, name, stack count
-/// and an optional hotkey number. It is built from hotbar HUD, the
-/// inventory menu and the cursor stack all share one definition of what a slot
-/// looks like, instead of three hand-made copies which are all the same.
-public class InventorySlotUI : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
+/// Shared inventory slot used by the hotbar, inventory,
+/// crafting grid, furnace and cursor stack.
+public class InventorySlotUI : MonoBehaviour,
+    IPointerClickHandler,
+    IPointerEnterHandler,
+    IPointerExitHandler
 {
-    private static readonly Color NormalColour = new Color(0.12f, 0.12f, 0.12f, 0.85f);
-    private static readonly Color HoverColour = new Color(0.3f, 0.3f, 0.3f, 0.9f);
-    private static readonly Color SelectedColour = new Color(0.95f, 0.75f, 0.2f, 0.95f);
-
-    /// Set by whoever owns the slot. The slot only reports clicks and hovers,
-    /// it never edits the inventory itself.
-    public Action<int, bool> OnClick;   // (slot index, was it a right click)
-    public Action<int> OnHover;         // slot index, or -1 when the pointer leaves
+    public Action<int, bool> OnClick;
+    public Action<int> OnHover;
 
     public int Index { get; private set; }
 
+    private const int SelectedWidth = 5;
+
     private Image background;
-    private Image itemImage;
-    private TMP_Text nameText;
+    private Image border;
+    private Image icon;
+    private Image selectFrame;
+
     private TMP_Text countText;
     private TMP_Text hotkeyText;
-    private bool hovered;
-    private bool selected;
+    private TMP_Text fallbackText;
 
-    /// Builds a slot. Non-interactive slots (the HUD hotbar, the cursor stack)
-    /// don't block raycasts, so they never steal clicks from the menu beneath.
-    public static InventorySlotUI Create(Transform parent, float size, int index, bool interactive)
+    /// Creates an inventory slot and its visual components.
+    public static InventorySlotUI Create(
+        Transform parent,
+        float size,
+        int index,
+        bool interactive)
     {
-        var go = new GameObject("Slot " + index, typeof(RectTransform), typeof(Image), typeof(InventorySlotUI));
+        var go = new GameObject(
+            "Slot " + index,
+            typeof(RectTransform),
+            typeof(Image),
+            typeof(InventorySlotUI)
+        );
+
         go.transform.SetParent(parent, false);
 
         var rt = (RectTransform)go.transform;
-        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 1);
+
+        rt.anchorMin = rt.anchorMax = rt.pivot =
+            new Vector2(0f, 1f);
+
         rt.sizeDelta = new Vector2(size, size);
 
         var slot = go.GetComponent<InventorySlotUI>();
+
         slot.Index = index;
+
         slot.background = go.GetComponent<Image>();
+        slot.background.color = UITheme.SlotFill;
         slot.background.raycastTarget = interactive;
 
-        float inset = size * 0.12f;
-        slot.itemImage = MakeImage(go.transform, "Item", inset);
-
-        slot.nameText = MakeText(go.transform, "Name", inset, TextAlignmentOptions.Center);
-        slot.nameText.enableAutoSizing = true;
-        slot.nameText.fontSizeMin = 8;
-        slot.nameText.fontSizeMax = size * 0.2f;
-        slot.nameText.enableWordWrapping = true;
-
-        slot.countText = MakeText(go.transform, "Count", 4f, TextAlignmentOptions.BottomRight);
-        slot.countText.fontSize = size * 0.28f;
-        slot.countText.fontStyle = FontStyles.Bold;
-        slot.countText.outlineWidth = 0.3f;
-        slot.countText.outlineColor = Color.black;
-
-        slot.hotkeyText = MakeText(go.transform, "Hotkey", 4f, TextAlignmentOptions.TopLeft);
-        slot.hotkeyText.fontSize = size * 0.35f;
-
+        slot.Build(size);
         slot.SetStack(ItemStack.Empty);
-        slot.RefreshBackground();
+        slot.SetSelected(false);
+
         return slot;
     }
 
-    private static Image MakeImage(Transform parent, string name, float inset)
+    /// Creates the border, item icon, fallback name,
+    /// stack count, hotkey and selection frame.
+    private void Build(float size)
     {
-        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(parent, false);
-        Stretch((RectTransform)go.transform, inset);
-        var image = go.GetComponent<Image>();
-        image.raycastTarget = false;
-        return image;
+        border = UITheme.AddBorder(
+            transform,
+            UITheme.SlotBorderWidth,
+            UITheme.SlotBorder
+        );
+
+        border.raycastTarget = false;
+
+        // Item icon
+        icon = UITheme.MakeImage(
+            transform,
+            "Icon",
+            null,
+            Color.white
+        );
+
+        icon.preserveAspect = true;
+        icon.raycastTarget = false;
+
+        UITheme.Stretch(
+            icon.rectTransform,
+            size * 0.08f
+        );
+
+        // Fallback for items without assigned icons.
+        fallbackText = UITheme.MakeText(
+            transform,
+            "FallbackName",
+            size * 0.18f,
+            UITheme.TextPrimary,
+            TextAlignmentOptions.Center,
+            FontStyles.Bold
+        );
+
+        fallbackText.enableAutoSizing = true;
+        fallbackText.fontSizeMin = 8f;
+        fallbackText.fontSizeMax = size * 0.18f;
+        fallbackText.enableWordWrapping = true;
+        fallbackText.raycastTarget = false;
+
+        UITheme.Stretch(
+            fallbackText.rectTransform,
+            size * 0.12f
+        );
+
+        // Stack count
+        countText = UITheme.MakeText(
+            transform,
+            "Count",
+            size * 0.25f,
+            Color.white,
+            TextAlignmentOptions.BottomRight,
+            FontStyles.Bold
+        );
+
+        UITheme.Stretch(
+            countText.rectTransform,
+            6f
+        );
+
+        countText.outlineWidth = 0.2f;
+        countText.outlineColor = new Color32(0, 0, 0, 255);
+        countText.raycastTarget = false;
+
+        // Hotbar number
+        hotkeyText = UITheme.MakeText(
+            transform,
+            "Hotkey",
+            size * 0.2f,
+            UITheme.TextPrimary,
+            TextAlignmentOptions.TopLeft,
+            FontStyles.Bold
+        );
+
+        UITheme.Stretch(
+            hotkeyText.rectTransform,
+            7f
+        );
+
+        hotkeyText.raycastTarget = false;
+
+        // Selected slot frame
+        selectFrame = UITheme.MakeImage(
+            transform,
+            "Selected",
+            UITheme.Frame(SelectedWidth),
+            Color.white
+        );
+
+        UITheme.Stretch(selectFrame.rectTransform);
+
+        selectFrame.raycastTarget = false;
     }
 
-    private static TMP_Text MakeText(Transform parent, string name, float inset, TextAlignmentOptions align)
-    {
-        var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
-        go.transform.SetParent(parent, false);
-        Stretch((RectTransform)go.transform, inset);
-        var text = go.GetComponent<TextMeshProUGUI>();
-        text.alignment = align;
-        text.color = Color.white;
-        text.raycastTarget = false;
-        return text;
-    }
-
-    private static void Stretch(RectTransform rt, float inset)
-    {
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.offsetMin = new Vector2(inset, inset);
-        rt.offsetMax = new Vector2(-inset, -inset);
-    }
-
-    /// Shows a stack, or an empty slot.
+    /// Displays an item stack and its quantity.
+    /// Items without icons display their names instead.
     public void SetStack(ItemStack stack)
     {
-        bool has = !stack.IsEmpty;
-        itemImage.enabled = has;
-        nameText.text = has ? ItemInfo.GetName(stack.type) : "";
-        countText.text = has && stack.count > 1 ? stack.count.ToString() : "";
+        bool hasItem = !stack.IsEmpty;
 
-        if (!has) return;
+        Sprite itemIcon = hasItem
+            ? ItemInfo.GetIcon(stack.type)
+            : null;
 
-        Color c = ItemInfo.GetColor(stack.type);
-        itemImage.color = c;
+        bool hasIcon = itemIcon != null;
 
-        // Black or white text, whichever contrasts with the item's colour.
-        float luminance = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
-        nameText.color = luminance > 0.55f ? Color.black : Color.white;
+        icon.sprite = itemIcon;
+        icon.enabled = hasItem && hasIcon;
+
+        fallbackText.enabled = hasItem && !hasIcon;
+
+        fallbackText.text = hasItem && !hasIcon
+            ? ItemInfo.GetName(stack.type)
+            : "";
+
+        countText.text =
+            hasItem && stack.count > 1
+                ? stack.count.ToString()
+                : "";
     }
 
-    public void SetHotkey(string label) => hotkeyText.text = label;
+    /// Sets the hotbar number.
+    public void SetHotkey(string label)
+    {
+        hotkeyText.text = label;
+    }
 
+    /// Displays the selected hotbar slot frame.
     public void SetSelected(bool value)
     {
-        selected = value;
-        RefreshBackground();
+        selectFrame.enabled = value;
     }
 
-    private void RefreshBackground()
-        => background.color = selected ? SelectedColour : hovered ? HoverColour : NormalColour;
+    /// Hides the background when displaying
+    /// an item carried by the cursor.
+    public void HideBackground()
+    {
+        background.enabled = false;
+        border.enabled = false;
+    }
 
+    /// Handles left-click and right-click interactions.
     public void OnPointerClick(PointerEventData e)
     {
-        bool right = e.button == PointerEventData.InputButton.Right;
+        bool right =
+            e.button == PointerEventData.InputButton.Right;
+
         if (e.button == PointerEventData.InputButton.Left || right)
+        {
             OnClick?.Invoke(Index, right);
+        }
     }
 
+    /// Highlights the slot when hovered.
     public void OnPointerEnter(PointerEventData e)
     {
-        hovered = true;
-        RefreshBackground();
+        background.color = UITheme.SlotHover;
+
         OnHover?.Invoke(Index);
     }
 
+    /// Restores the normal slot appearance.
     public void OnPointerExit(PointerEventData e)
     {
-        hovered = false;
-        RefreshBackground();
+        background.color = UITheme.SlotFill;
+
         OnHover?.Invoke(-1);
     }
 
-    // A slot hidden while hovered never receives an exit event, so clear it here.
+    /// Clears hover state when the slot is hidden.
     private void OnDisable()
     {
-        hovered = false;
-        RefreshBackground();
+        if (background == null) return;
+
+        background.color = UITheme.SlotFill;
+
+        OnHover?.Invoke(-1);
     }
 }

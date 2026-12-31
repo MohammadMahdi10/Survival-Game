@@ -25,6 +25,8 @@ public static class ItemInfo
         [ItemType.SpecialItem] = new Color(0.7f, 0.3f, 0.9f),
         [ItemType.RepairComponent] = new Color(0.2f, 0.85f, 0.9f),
         [ItemType.Mutton] = new Color(0.7f, 0.35f, 0.25f),
+        [ItemType.ChickenMeat] = new Color(0.95f, 0.72f, 0.62f),
+        [ItemType.DeerMeat] = new Color(0.55f, 0.15f, 0.17f),
     };
 
     private static readonly Dictionary<ItemType, string> names = new()
@@ -49,6 +51,8 @@ public static class ItemInfo
         [ItemType.SpecialItem] = "Special Item",
         [ItemType.RepairComponent] = "Repair Component",
         [ItemType.Mutton] = "Raw Mutton",
+        [ItemType.ChickenMeat] = "Raw Chicken",
+        [ItemType.DeerMeat] = "Raw Venison",
     };
 
     public static bool IsBuildingPiece(ItemType item)
@@ -72,9 +76,31 @@ public static class ItemInfo
             ? 1
             : 64;
 
+    /// Short category label for the inspect popup.
+    public static string GetCategory(ItemType item)
+    {
+        switch (item)
+        {
+            case ItemType.BasicSword:
+            case ItemType.FireSword: return "Weapon";
+            case ItemType.WaterBucket: return "Tool";
+            case ItemType.SpecialItem:
+            case ItemType.RepairComponent: return "Quest item";
+            case ItemType.Mutton:
+            case ItemType.ChickenMeat:
+            case ItemType.DeerMeat: return "Food";
+            default: return "Material";
+        }
+    }
+
+    /// The icon drawn for the item in every slot and on the ground.
+    public static Sprite GetIcon(ItemType item) => ItemIcons.Get(item);
+
+    /// The name shown to the player, falling back to the enum name if none is set.
     public static string GetName(ItemType item)
         => names.TryGetValue(item, out var n) ? n : item.ToString();
 
+    /// The item's accent colour (used for glows and highlights), white if none is set.
     public static Color GetColor(ItemType item)
         => colors.TryGetValue(item, out var c) ? c : Color.white;
 

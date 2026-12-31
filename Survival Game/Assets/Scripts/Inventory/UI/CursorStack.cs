@@ -25,6 +25,7 @@ public class CursorStack : MonoBehaviour
     private readonly List<RaycastResult> hits = new();
     private bool quitting;
 
+    /// Remembers the game is closing, so OnDisable does not try to return items mid-shutdown.
     private void OnApplicationQuit() => quitting = true;
 
     /// Pages register their slot areas so clicks in the gaps between slots
@@ -34,6 +35,7 @@ public class CursorStack : MonoBehaviour
         if (!safeAreas.Contains(area)) safeAreas.Add(area);
     }
 
+    /// Replaces the stack on the cursor, redraws the ghost and tells listeners.
     public void SetHeld(ItemStack stack)
     {
         Held = stack;
@@ -52,6 +54,7 @@ public class CursorStack : MonoBehaviour
         SetHeld(ItemStack.Empty);
     }
 
+    /// Moves the carried stack with the mouse. Clicking outside the menu throws it away.
     private void Update()
     {
         if (Held.IsEmpty) return;
@@ -76,6 +79,7 @@ public class CursorStack : MonoBehaviour
         }
     }
 
+    /// True if the point is over a slot area, tab or button, so those clicks are not treated as "outside".
     private bool OverMenuUI(Vector2 screen)
     {
         foreach (var area in safeAreas)
@@ -90,13 +94,19 @@ public class CursorStack : MonoBehaviour
         return false;
     }
 
-    /// Drops items in front of the player, beyond the auto-pickup radius and with a
-    /// short collect delay, so they are not scooped straight back up.
+    /// Throws items out in front of the player in a little arc. They have a short
+    /// collect delay and land beyond the pickup radius, so they are not scooped
+    /// straight back up.
     public void DropItems(ItemType type, int amount)
     {
-        Vector3 centre = player.position + player.forward * dropDistance;
+        Vector3 origin = player.position + Vector3.up * 1.3f + player.forward * 0.5f;
         for (int i = 0; i < amount; i++)
-            WorldPickup.DropNear(type, centre, 0.7f, 1.5f);
+        {
+            Vector3 velocity = player.forward * (dropDistance * UnityEngine.Random.Range(1.0f, 1.35f))
+                             + player.right * UnityEngine.Random.Range(-1.0f, 1.0f)
+                             + Vector3.up * UnityEngine.Random.Range(3.6f, 4.8f);
+            WorldPickup.Toss(type, origin, velocity, 1.2f);
+        }
     }
 
     // The ghost has its own Canvas so it draws above every panel; otherwise a
@@ -118,9 +128,11 @@ public class CursorStack : MonoBehaviour
         ghostRect.sizeDelta = new Vector2(slotSize, slotSize);
 
         ghostSlot = InventorySlotUI.Create(ghostRect, slotSize, -1, false);
+        ghostSlot.HideBackground(); // only the item follows the mouse, not a whole slot
         ((RectTransform)ghostSlot.transform).anchoredPosition = Vector2.zero;
     }
 
+    /// Shows or hides the carried icon to match what is held.
     private void RefreshGhost()
     {
         EnsureGhost();
@@ -131,6 +143,7 @@ public class CursorStack : MonoBehaviour
         if (Mouse.current != null) MoveGhost(Mouse.current.position.ReadValue());
     }
 
+    /// Places the carried icon under the mouse pointer.
     private void MoveGhost(Vector2 screen)
     {
         RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform, screen, null, out Vector2 local);
