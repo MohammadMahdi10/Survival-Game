@@ -13,24 +13,63 @@ public sealed class GridBuilder : MonoBehaviour
     [SerializeField] private Transform playerRoot;
     [Header("Building prefabs")]
     [SerializeField] private GameObject woodBlock;
+    [SerializeField] private GameObject plainsStoneBlock;
+    [SerializeField] private GameObject desertStoneBlock;
+    [SerializeField] private GameObject swampStoneBlock;
+    [SerializeField] private GameObject iceStoneBlock;
     [SerializeField] private GameObject woodWall;
     [SerializeField] private GameObject woodStairs;
     [SerializeField] private GameObject woodDoor;
     [SerializeField] private GameObject glassBlock;
     [SerializeField] private GameObject logBlock;
+    [Header("Spruce prefabs")]
+    [SerializeField] private GameObject spruceLog;
+    [SerializeField] private GameObject sprucePlanks;
+    [SerializeField] private GameObject spruceWall;
+    [SerializeField] private GameObject spruceStairs;
+    [SerializeField] private GameObject spruceDoor;
+    [SerializeField] private GameObject spruceFoundation;
+    [Header("Mangrove prefabs")]
+    [SerializeField] private GameObject mangroveLog;
+    [SerializeField] private GameObject mangrovePlanks;
+    [SerializeField] private GameObject mangroveWall;
+    [SerializeField] private GameObject mangroveStairs;
+    [SerializeField] private GameObject mangroveDoor;
+    [SerializeField] private GameObject mangroveFoundation;
     [Header("Placement")]
     [SerializeField, Min(1)] private float reach = 5f;
-    [SerializeField, Min(.1f)] private float breakSeconds = .7f;
+
     [SerializeField] private LayerMask additionalGround;
     [SerializeField] private LayerMask noBuildZones;
     [SerializeField] private ProceduralBiomeGenerator world;
     [SerializeField] private ProceduralTerrainStreamer streamer;
 
+    [Header("Mining times in seconds")]
+    [UnityEngine.Serialization.FormerlySerializedAs("breakSeconds")]
+    [SerializeField, Min(.1f)] private float plankSeconds = .7f;
+    [SerializeField, Min(.1f)] private float logSeconds = 1.1f;
+    [SerializeField, Min(.1f)] private float wallSeconds = .45f;
+    [SerializeField, Min(.1f)] private float stairSeconds = .65f;
+    [SerializeField, Min(.1f)] private float doorSeconds = .85f;
+    [SerializeField, Min(.1f)] private float foundationSeconds = 1.2f;
+    [SerializeField, Min(.1f)] private float glassSeconds = .3f;
+    [SerializeField, Min(.1f)] private float smallStoneSeconds = .35f;
+    [SerializeField, Min(.1f)] private float stoneBlockSeconds = 1.8f;
+    [SerializeField, Min(.1f)] private float furnaceSeconds = 2.4f;
+    [SerializeField, Min(.1f)] private float rockSeconds = 1.5f;
+    [SerializeField, Min(.1f)] private float sandSeconds = .4f;
+
+    [Header("Mining animation")]
+    [SerializeField, Min(.1f)] private float swingInterval = .45f;
+    [SerializeField, Min(0f)] private float chipDelay = .12f;
+    private float nextSwing;
+    private float chipAt;
+    private bool chipPending;
+
     [Header("Furnace")]
     [SerializeField] GameObject furnace;
     [SerializeField] FurnacePanel furnacePanel;
-    private RockDeposit mining;
-    private float miningTime;
+    private float duration;
 
     [Header("Wooden foundations")]
     [SerializeField] private GameObject woodFoundation;
@@ -58,7 +97,7 @@ public sealed class GridBuilder : MonoBehaviour
     private readonly List<Vector3> vertices = new(128);
     private readonly List<Vector3> normals = new(128);
     private readonly List<int> indices = new(192);
-    private PlacedBuildingPiece breaking;
+    private Component breaking;
     private float progress;
     private readonly List<PlacedBuildingPiece> doors = new();
     private readonly Collider[] overlaps = new Collider[96];
@@ -71,13 +110,19 @@ public sealed class GridBuilder : MonoBehaviour
     private void Update()
     {
         var keys = Keyboard.current;
+        if (keys != null && keys.f8Key.wasPressedThisFrame && hotbar && hotbar.Inventory &&
+            Cursor.lockState == CursorLockMode.Locked && Time.timeScale > 0f)
+        {
+            hotbar.Inventory.TryAddItem(keys.shiftKey.isPressed ? ItemType.MangroveLog : ItemType.SpruceLog, 32);
+            return;
+        }
         if (keys != null && keys.f7Key.wasPressedThisFrame && hotbar && hotbar.Inventory &&
             Cursor.lockState == CursorLockMode.Locked && Time.timeScale > 0f)
         {
             bool ok = true;
             foreach (ItemType t in new[] { ItemType.PlainsStone, ItemType.DesertStone, ItemType.SwampStone, ItemType.IceStone, ItemType.Sand, ItemType.Mutton })
-                ok &= hotbar.Inventory.TryAddItem(t, 8);
-            PromptUI.Show(ok ? "Furnace test supplies added" : "Some stacks did not fit");
+                ok &= hotbar.Inventory.TryAddItem(t, FurnaceStation.IsStone(t) ? 9 : 8);
+            PromptUI.Show(ok ? "Test supplies added" : "Some stacks did not fit");
             return;
         }
         if (keys == null || !keys.bKey.wasPressedThisFrame ||
@@ -134,6 +179,10 @@ public sealed class GridBuilder : MonoBehaviour
             UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Building/Prefabs/" + id + ".prefab");
         woodFoundation = Load("WoodFoundation");
         woodBlock = Load("WoodBlock");
+        plainsStoneBlock = Load("PlainsStoneBlock");
+        desertStoneBlock = Load("DesertStoneBlock");
+        swampStoneBlock = Load("SwampStoneBlock");
+        iceStoneBlock = Load("IceStoneBlock");
         woodStairs = Load("WoodStairs");
         woodWall = Load("WoodWall");
         woodDoor = Load("WoodDoor");
@@ -179,16 +228,33 @@ public sealed class GridBuilder : MonoBehaviour
         GUI.color = new Color(0f, 0f, 0f, .72f);
         GUI.DrawTexture(new Rect(x, y, 84f, 6f), Texture2D.whiteTexture);
         GUI.color = new Color(1f, .82f, .37f);
-        GUI.DrawTexture(new Rect(x + 1f, y + 1f, 82f * Mathf.Clamp01(progress / breakSeconds), 4f), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(x + 1f, y + 1f, 82f * Mathf.Clamp01(progress / duration), 4f), Texture2D.whiteTexture);
         GUI.color = previous;
     }
 
     private GameObject Model(ItemType kind) => kind switch
     {
+        ItemType.SpruceLog when spruceLog != null => spruceLog,
+        ItemType.SprucePlanks when sprucePlanks != null => sprucePlanks,
+        ItemType.SpruceWall when spruceWall != null => spruceWall,
+        ItemType.SpruceStairs when spruceStairs != null => spruceStairs,
+        ItemType.SpruceDoor when spruceDoor != null => spruceDoor,
+        ItemType.SpruceFoundation when spruceFoundation != null => spruceFoundation,
+        ItemType.MangroveLog when mangroveLog != null => mangroveLog,
+        ItemType.MangrovePlanks when mangrovePlanks != null => mangrovePlanks,
+        ItemType.MangroveWall when mangroveWall != null => mangroveWall,
+        ItemType.MangroveStairs when mangroveStairs != null => mangroveStairs,
+        ItemType.MangroveDoor when mangroveDoor != null => mangroveDoor,
+        ItemType.MangroveFoundation when mangroveFoundation != null => mangroveFoundation,
+        _ when ItemInfo.Shape(kind) != kind => Resources.Load<GameObject>("WoodVariants/" + kind),
         ItemType.Furnace => furnace,
         ItemType.WoodFoundation => woodFoundation,
         ItemType.Wood => logBlock,
         ItemType.WoodBlock => woodBlock,
+        ItemType.PlainsStoneBlock => plainsStoneBlock,
+        ItemType.DesertStoneBlock => desertStoneBlock,
+        ItemType.SwampStoneBlock => swampStoneBlock,
+        ItemType.IceStoneBlock => iceStoneBlock,
         ItemType.WoodStairs => woodStairs,
         ItemType.WoodWall => woodWall,
         ItemType.WoodDoor => woodDoor,
@@ -230,20 +296,20 @@ public sealed class GridBuilder : MonoBehaviour
         indices.Add(start); indices.Add(start + 2); indices.Add(start + 3);
     }
 
-    private void DrawSquare(Vector3 centre, Vector3 normal, bool stilts = false)
+    private void DrawSquare(Vector3 centre, Vector3 normal, bool stilts = false, float radius = .502f)
     {
         vertices.Clear();
         normals.Clear();
         indices.Clear();
 
         Vector3 right = Mathf.Abs(normal.y) > 0.7f
-            ? Vector3.right
+            ? Vector3.ProjectOnPlane(Vector3.right, normal).normalized
             : Vector3.Cross(Vector3.up, normal).normalized;
 
         Vector3 up = Vector3.Cross(normal, right).normalized;
 
-        right *= 0.502f;
-        up *= 0.502f;
+        right *= radius;
+        up *= radius;
 
         Vector3 a = centre - right - up;
         Vector3 b = centre + right - up;
@@ -289,7 +355,13 @@ public sealed class GridBuilder : MonoBehaviour
         PlacedBuildingPiece piece,
         RaycastHit hit)
     {
-        if (piece.Kind == ItemType.WoodFoundation)
+        if (FurnaceStation.IsStone(piece.Kind))
+        {
+            var box = piece.GetComponent<BoxCollider>();
+            if (box) DrawSquare(box.bounds.center + Vector3.up * (box.bounds.extents.y + .006f), Vector3.up, false, .2f);
+            return;
+        }
+        if (ItemInfo.Shape(piece.Kind) == ItemType.WoodFoundation)
         {
             DrawSquare(piece.Centre + Vector3.up * (DeckHalf + .004f), Vector3.up);
             return;
@@ -351,6 +423,7 @@ public sealed class GridBuilder : MonoBehaviour
     private bool Snap(RaycastHit hit, PlacedBuildingPiece support, ItemType kind,
         out Vector3 p, out Quaternion rot)
     {
+        kind = ItemInfo.Shape(kind);
         bool door = kind == ItemType.WoodDoor;
         bool thin = door || kind == ItemType.WoodWall;
         float height = door ? 2f : 1f;
@@ -365,9 +438,10 @@ public sealed class GridBuilder : MonoBehaviour
         Vector3 facing = forward;
         p = hit.point;
         rot = Quaternion.identity;
+        if (support && FurnaceStation.IsStone(support.Kind)) return false;
         if (kind == ItemType.WoodFoundation)
             return PlanFoundation(hit, support, out p);
-        if (support && support.Kind == ItemType.WoodFoundation)
+        if (support && ItemInfo.Shape(support.Kind) == ItemType.WoodFoundation)
         {
             if (hit.normal.y < .7f || hit.point.y < support.Centre.y) return false;
             p = support.Centre + Vector3.up * (DeckHalf + height * .5f);
@@ -400,7 +474,7 @@ public sealed class GridBuilder : MonoBehaviour
             for (int i = 0; i < count; i++)
             {
                 var other = overlaps[i].GetComponentInParent<PlacedBuildingPiece>();
-                if (!other || other.Kind == ItemType.WoodFoundation) continue;
+                if (!other || FurnaceStation.IsStone(other.Kind) || ItemInfo.Shape(other.Kind) == ItemType.WoodFoundation) continue;
                 float baseY = other.Centre.y - other.Height * .5f + height * .5f;
                 float snapY = baseY + Mathf.Round(p.y - baseY);
                 if (Mathf.Abs(snapY - p.y) < best)
@@ -498,6 +572,7 @@ public sealed class GridBuilder : MonoBehaviour
 
     private bool Allowed(Vector3 p, Quaternion rot, ItemType kind)
     {
+        kind = ItemInfo.Shape(kind);
         bool thin = kind == ItemType.WoodDoor || kind == ItemType.WoodWall;
         bool foundation = kind == ItemType.WoodFoundation;
         float height = foundation ? DeckHalf * 2f : kind == ItemType.WoodDoor ? 2f : 1f;
@@ -596,7 +671,7 @@ public sealed class GridBuilder : MonoBehaviour
         bool locked = false;
         if (support)
         {
-            if (support.Kind != ItemType.WoodFoundation) return false;
+            if (ItemInfo.Shape(support.Kind) != ItemType.WoodFoundation) return false;
             Vector3 side = Mathf.Abs(hit.normal.y) > .7f ? Cardinal(hit.point - support.Centre) : Cardinal(hit.normal);
             p = support.Centre + side;
             locked = true;
@@ -608,14 +683,13 @@ public sealed class GridBuilder : MonoBehaviour
             p.z = Mathf.Round(p.z);
         }
 
-        // Check all four adjacent cells even when the ray lands on the ground.
         Vector3 scan = new Vector3(1.01f, maxLegLength + 1f, 1.01f);
         int nearby = Physics.OverlapBoxNonAlloc(p, scan, overlaps, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
         if (nearby == overlaps.Length) return RejectFoundation("Too many nearby objects");
         for (int i = 0; i < nearby; i++)
         {
             var neighbour = overlaps[i].GetComponentInParent<PlacedBuildingPiece>();
-            if (!neighbour || neighbour.Kind != ItemType.WoodFoundation) continue;
+            if (!neighbour || ItemInfo.Shape(neighbour.Kind) != ItemType.WoodFoundation) continue;
             Vector3 diff = neighbour.Centre - p;
             float dx = Mathf.Abs(diff.x), dz = Mathf.Abs(diff.z);
             if (dx < .02f && dz < .02f) return RejectFoundation("Already a foundation here");
@@ -670,10 +744,105 @@ public sealed class GridBuilder : MonoBehaviour
         return true;
     }
 
+    private float SecondsFor(ItemType item)
+    {
+        if (FurnaceStation.IsStone(item)) return smallStoneSeconds;
+        return ItemInfo.Shape(item) switch
+        {
+            ItemType.Wood => logSeconds,
+            ItemType.WoodWall => wallSeconds,
+            ItemType.WoodStairs => stairSeconds,
+            ItemType.WoodDoor => doorSeconds,
+            ItemType.WoodFoundation => foundationSeconds,
+            ItemType.GlassBlock => glassSeconds,
+            ItemType.Furnace => furnaceSeconds,
+            ItemType.PlainsStoneBlock or ItemType.DesertStoneBlock or
+                ItemType.SwampStoneBlock or ItemType.IceStoneBlock => stoneBlockSeconds,
+            _ => plankSeconds
+        };
+    }
+
+    private bool AdvanceBreak(Component target, float seconds, ItemType material, RaycastHit hit)
+    {
+        if (breaking != target)
+        {
+            breaking = target;
+            progress = 0f;
+            duration = Mathf.Max(.1f, seconds);
+        }
+
+        float interval = Mathf.Max(.1f, swingInterval);
+        float delay = Mathf.Clamp(chipDelay, 0f, interval * .9f);
+        if (progress == 0f)
+        {
+            nextSwing = 0f;
+            chipPending = false;
+        }
+
+        if (progress >= nextSwing && (progress == 0f || progress + delay < duration))
+        {
+            SwingEvents.Raise();
+            chipAt = progress + delay;
+            chipPending = true;
+            nextSwing += interval;
+        }
+
+        progress += Time.deltaTime;
+        bool finished = progress >= duration;
+        if (finished || (chipPending && progress >= chipAt))
+        {
+            chipPending = false;
+            Color colour = ItemInfo.GetColor(material);
+            Vector3 direction = hit.normal + Vector3.up * .3f;
+            ResourceChip.Burst(hit.point + hit.normal * .025f, direction, colour, finished ? 10 : 4);
+        }
+
+        return finished;
+    }
+
     private void ResetBreak()
     {
         breaking = null;
+        chipPending = false;
         progress = 0f;
+    }
+
+    void PlaceStone(RaycastHit hit, PlacedBuildingPiece support, ItemType type, bool pressed)
+    {
+        if (support || !Ground(hit.collider) || hit.normal.y < .7f) return;
+        var prefab = WorldPickup.Model(type);
+        if (!prefab)
+        {
+            if (pressed) Debug.LogWarning("Bake the visual model for " + type + " in Tools > Inventory > Bake Prefab Icons.");
+            return;
+        }
+        var at = hit.point;
+        var normal = hit.normal.normalized;
+        var rot = Quaternion.FromToRotation(Vector3.up, normal);
+        var xz = new Vector2(at.x, at.z);
+        if (world && (world.IsInsidePlainsBossArena(at.x, at.z) || world.InsideSwampTreeClearing(xz) ||
+            world.InsideVillageClearing(xz) || world.InShrineClearing(xz))) return;
+        var half = new Vector3(.185f, .14f, .185f);
+        Vector3 centre = at + normal * .135f;
+        if (noBuildZones.value != 0 && Physics.CheckBox(centre, half, rot, noBuildZones, QueryTriggerInteraction.Collide)) return;
+        int count = Physics.OverlapBoxNonAlloc(centre, half, overlaps, rot, ~0, QueryTriggerInteraction.Ignore);
+        if (count >= overlaps.Length) return;
+        for (int i = 0; i < count; i++) if (overlaps[i] != hit.collider) return;
+        DrawSquare(at + normal * .015f, normal, false, .2f);
+        if (!pressed) return;
+        var obj = Instantiate(prefab);
+        obj.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        obj.transform.localScale = Vector3.one * .38f;
+        var parts = obj.GetComponentsInChildren<MeshRenderer>();
+        if (parts.Length == 0) { Destroy(obj); return; }
+        Bounds bounds = parts[0].bounds;
+        foreach (var part in parts) bounds.Encapsulate(part.bounds);
+        var box = obj.AddComponent<BoxCollider>();
+        box.center = bounds.center / .38f;
+        box.size = bounds.size / .38f;
+        obj.transform.SetPositionAndRotation(at - normal * (bounds.min.y + .012f), rot);
+        obj.AddComponent<PlacedBuildingPiece>().Setup(type);
+        if (!hotbar.Inventory.TryConsumeSlot(hotbar.SelectedIndex, type)) Destroy(obj);
     }
 
     private void LateUpdate()
@@ -681,7 +850,6 @@ public sealed class GridBuilder : MonoBehaviour
         if (furnacePanel && furnacePanel.BlocksBuilding)
         {
             ResetBreak();
-            mining = null;
             return;
         }
         var mouse = Mouse.current;
@@ -696,7 +864,6 @@ public sealed class GridBuilder : MonoBehaviour
             (streamer && (streamer.IsInsideCave || !streamer.WorldReady)) ||
             !Aim(out var hit))
         {
-            mining = null;
             ResetBreak();
             return;
         }
@@ -707,16 +874,12 @@ public sealed class GridBuilder : MonoBehaviour
         ItemStack held = hotbar.SelectedStack;
 
         RockDeposit deposit = piece ? null : hit.collider.GetComponentInParent<RockDeposit>();
-        if (!deposit || !mouse.leftButton.isPressed || !held.IsEmpty) mining = null;
-        else
+        if (deposit && deposit.isActiveAndEnabled && mouse.leftButton.isPressed && held.IsEmpty)
         {
-            ResetBreak();
-            if (mining != deposit) { mining = deposit; miningTime = 0; }
-            miningTime += Time.deltaTime;
-            if (miningTime >= breakSeconds)
+            if (AdvanceBreak(deposit, deposit.IsSand ? sandSeconds : rockSeconds, deposit.DropType, hit))
             {
+                ResetBreak();
                 deposit.Collect(hotbar.Inventory);
-                mining = null;
             }
             return;
         }
@@ -738,7 +901,7 @@ public sealed class GridBuilder : MonoBehaviour
             }
         }
 
-        bool placingDeck = HoldingPiece && held.type == ItemType.WoodFoundation;
+        bool placingDeck = HoldingPiece && ItemInfo.Shape(held.type) == ItemType.WoodFoundation;
         if (placingDeck && Keyboard.current != null && Keyboard.current.shiftKey.isPressed)
         {
             float wheel = mouse.scroll.ReadValue().y;
@@ -753,32 +916,14 @@ public sealed class GridBuilder : MonoBehaviour
         if (piece && mouse.leftButton.isPressed &&
             (held.IsEmpty || HoldingPiece))
         {
-            if (breaking != piece)
+            if (AdvanceBreak(piece, SecondsFor(piece.Kind), piece.Kind, hit))
             {
-                breaking = piece;
-                progress = 0f;
-            }
-
-            progress += Time.deltaTime;
-
-            if (progress >= breakSeconds)
-            {
-                bool drop = !hotbar.Inventory.TryAddItem(piece.Kind);
-
+                ItemType broken = piece.Kind;
+                Vector3 point = hit.point + hit.normal * .08f;
                 doors.Remove(piece);
-
                 piece.gameObject.SetActive(false);
                 Destroy(piece.gameObject);
-
-                if (drop)
-                {
-                    WorldPickup.DropNear(
-                        piece.Kind,
-                        hit.point,
-                        0.15f,
-                        0.4f
-                    );
-                }
+                WorldPickup.DropStack(broken, point, 1, .32f);
 
                 ResetBreak();
             }
@@ -800,7 +945,15 @@ public sealed class GridBuilder : MonoBehaviour
 
         if (!HoldingPiece) return;
 
+        if (FurnaceStation.IsStone(held.type))
+        {
+            PlaceStone(hit, piece, held.type, mouse.rightButton.wasPressedThisFrame);
+            return;
+        }
+
         var prefab = Model(held.type);
+        if (!prefab && mouse.rightButton.wasPressedThisFrame)
+            Debug.LogWarning("Assign " + held.type + " to Grid Builder.", this);
 
         foundationError = null;
         if (!prefab || !Snap(hit, piece, held.type, out var p, out var rotation))
@@ -813,7 +966,7 @@ public sealed class GridBuilder : MonoBehaviour
 
         bool valid = Allowed(p, rotation, held.type);
 
-        if (held.type == ItemType.WoodDoor &&
+        if (ItemInfo.Shape(held.type) == ItemType.WoodDoor &&
             !prefab.transform.Find("Hinge"))
             valid = false;
 
@@ -826,7 +979,7 @@ public sealed class GridBuilder : MonoBehaviour
         else if (!piece)
         {
             float halfHeight =
-                held.type == ItemType.WoodDoor ? 1f : 0.5f;
+                ItemInfo.Shape(held.type) == ItemType.WoodDoor ? 1f : 0.5f;
 
             Vector3 groundCentre =
                 p - Vector3.up * halfHeight;

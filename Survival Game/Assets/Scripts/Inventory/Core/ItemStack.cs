@@ -22,7 +22,7 @@ public struct ItemStack
     /// stack and edits the slot in place. This lives here, not in the inventory, so the
     /// backpack and the crafting grid follow exactly the same Minecraft click rules.
     /// Left click:  pick up / place / merge / swap the whole stack.
-    /// Right click:place a single item.
+    /// Right click takes the larger half or places one.
     public static ItemStack Click(ref ItemStack slot, ItemStack cursor, bool rightClick)
     {
         ItemStack inSlot = slot;
@@ -55,11 +55,14 @@ public struct ItemStack
         }
         else
         {
-            // With nothing held, right-click means "inspect", which the UI handles,
-            // so there is nothing to move here.
-            if (cursor.IsEmpty) return cursor;
-
-            if (inSlot.IsEmpty ||
+            if (cursor.IsEmpty && inSlot.IsEmpty) return Empty;
+            if (cursor.IsEmpty)
+            {
+                int half = (inSlot.count + 1) / 2;
+                cursor = new ItemStack(inSlot.type, half);
+                slot = inSlot.count == half ? Empty : new ItemStack(inSlot.type, inSlot.count - half);
+            }
+            else if (inSlot.IsEmpty ||
                 (inSlot.type == cursor.type && inSlot.count < ItemInfo.MaxStack(cursor.type)))
             {
                 slot = new ItemStack(cursor.type, inSlot.IsEmpty ? 1 : inSlot.count + 1);

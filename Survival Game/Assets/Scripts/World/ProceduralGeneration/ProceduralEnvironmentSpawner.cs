@@ -115,8 +115,6 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
 
     [SerializeField] private float snowTreeSink = 0.2f;
 
-
-
     [Header("Snow Forest Patches")]
 
     [SerializeField] private float snowPatchScale = 0.009f;
@@ -215,7 +213,6 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
         InvokeRepeating(nameof(UpdateChunkVisibility), chunkUpdateInterval, chunkUpdateInterval);
     }
 
-    // Keep the snow-specific item when the furnace items have been merged.
     private static readonly ItemType SnowRockDrop = ResolveSnowRockDrop();
 
     private static ItemType ResolveSnowRockDrop()
@@ -232,13 +229,17 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
             (new Vector2(pos.x, pos.z) - biomeGenerator.WorldCentre).sqrMagnitude > runtimeRadius * runtimeRadius)
             return;
 
-        // Already-configured prefabs must not receive two harvesting systems.
-        if (obj.GetComponent("GatherableResource") || obj.GetComponent("RockDeposit")) return;
+        if (obj.GetComponent<RockDeposit>()) return;
+        var existing = obj.GetComponentInChildren<GatherableResource>(true);
+        if (existing)
+        {
+            if (ItemInfo.Shape(drop) == ItemType.Wood && ItemInfo.Shape(existing.resourceType) == ItemType.Wood)
+                existing.resourceType = drop;
+            return;
+        }
         GatherableResource.Attach(obj, drop);
     }
 
-    // The scatterer creates the rocks itself. Record each parent's initial
-    // child count so only the roots added by this call become mineable.
     private void SpawnPlainsRocks(Terrain[] terrains, Vector2 centre, System.Random rng,
         int budget, bool sceneryOnly)
     {
@@ -533,7 +534,6 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
             streamedDetailParent = null;
         }
     }
-
 
     public PlainsAmbience.Settings GetSnowGrassSettings(
     PlainsAmbience.Settings original)
@@ -1216,7 +1216,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                             targetHeight
                         );
 
-                        if (!sceneryOnly) AttachGathering(instance, ItemType.Wood);
+                        if (!sceneryOnly) AttachGathering(instance, ItemType.SpruceLog);
                         snowTreePositions.Add(point);
                         localTrees.Add(point);
                     }
@@ -1414,7 +1414,6 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
         breezeRandom = null;
         desertAmbience = null;
     }
-
 
     private readonly List<Transform> liveDesertGrass = new List<Transform>();
     private float nextGrassCheck;
@@ -2110,7 +2109,7 @@ public class ProceduralEnvironmentSpawner : MonoBehaviour
                     Vector3 pos = new Vector3(point.x, level + dy - sink, point.y) - rot * (foot * scale);
                     var obj = Instantiate(prefab, pos, rot * prefab.transform.localRotation, tree ? trees : details);
                     obj.transform.localScale = prefab.transform.localScale * scale;
-                    if (tree && !sceneryOnly) AttachGathering(obj, ItemType.Wood);
+                    if (tree && !sceneryOnly) AttachGathering(obj, ItemType.MangroveLog);
                     if (small || sceneryOnly)
                         foreach (Collider col in obj.GetComponentsInChildren<Collider>(true)) col.enabled = false;
                     if (small)

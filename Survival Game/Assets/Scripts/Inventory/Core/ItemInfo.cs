@@ -6,6 +6,10 @@ public static class ItemInfo
     private static readonly Dictionary<ItemType, Color> colors = new()
     {
         [ItemType.DesertStone] = new Color(0.85f, 0.7f, 0.4f),
+        [ItemType.PlainsStoneBlock] = new Color(.50f, .51f, .49f),
+        [ItemType.DesertStoneBlock] = new Color(.74f, .54f, .31f),
+        [ItemType.SwampStoneBlock] = new Color(.32f, .38f, .27f),
+        [ItemType.IceStoneBlock] = new Color(.51f, .74f, .84f),
         [ItemType.PlainsStone] = new Color(0.6f, 0.6f, 0.6f),
         [ItemType.WoodBlock] = new Color(.69f, .45f, .26f),
         [ItemType.WoodWall] = new Color(.79f, .56f, .35f),
@@ -31,15 +35,31 @@ public static class ItemInfo
 
     private static readonly Dictionary<ItemType, string> names = new()
     {
-        [ItemType.DesertStone] = "Desert Rock",
-        [ItemType.PlainsStone] = "Plains Rock",
+        [ItemType.DesertStone] = "Desert Stone",
+        [ItemType.PlainsStone] = "Plains Stone",
+        [ItemType.PlainsStoneBlock] = "Plains Stone Block",
+        [ItemType.DesertStoneBlock] = "Desert Stone Block",
+        [ItemType.SwampStoneBlock] = "Swamp Stone Block",
+        [ItemType.IceStoneBlock] = "Ice Stone Block",
         [ItemType.WoodFoundation] = "Wooden Foundation",
-        [ItemType.IceStone] = "Ice Rock",
-        [ItemType.SwampStone] = "Swamp Rock",
+        [ItemType.IceStone] = "Ice Stone",
+        [ItemType.SwampStone] = "Swamp Stone",
         [ItemType.Furnace] = "Furnace",
         [ItemType.Sand] = "Sand",
         [ItemType.CookedMutton] = "Cooked Mutton",
         [ItemType.Wood] = "Log",
+        [ItemType.SpruceLog] = "Spruce Log",
+        [ItemType.SprucePlanks] = "Spruce Planks",
+        [ItemType.SpruceWall] = "Spruce Wall",
+        [ItemType.SpruceStairs] = "Spruce Stairs",
+        [ItemType.SpruceDoor] = "Spruce Door",
+        [ItemType.SpruceFoundation] = "Spruce Foundation",
+        [ItemType.MangroveLog] = "Mangrove Log",
+        [ItemType.MangrovePlanks] = "Mangrove Planks",
+        [ItemType.MangroveWall] = "Mangrove Wall",
+        [ItemType.MangroveStairs] = "Mangrove Stairs",
+        [ItemType.MangroveDoor] = "Mangrove Door",
+        [ItemType.MangroveFoundation] = "Mangrove Foundation",
         [ItemType.WoodBlock] = "Wood Planks",
         [ItemType.WoodWall] = "Wood Wall",
         [ItemType.WoodStairs] = "Wood Stairs",
@@ -55,9 +75,33 @@ public static class ItemInfo
         [ItemType.DeerMeat] = "Raw Venison",
     };
 
+    public static ItemType Shape(ItemType type) => type switch
+    {
+        ItemType.SpruceLog or ItemType.MangroveLog => ItemType.Wood,
+        ItemType.SprucePlanks or ItemType.MangrovePlanks => ItemType.WoodBlock,
+        ItemType.SpruceWall or ItemType.MangroveWall => ItemType.WoodWall,
+        ItemType.SpruceStairs or ItemType.MangroveStairs => ItemType.WoodStairs,
+        ItemType.SpruceDoor or ItemType.MangroveDoor => ItemType.WoodDoor,
+        ItemType.SpruceFoundation or ItemType.MangroveFoundation => ItemType.WoodFoundation,
+        _ => type
+    };
+
+    public static ItemType LogAt(ProceduralBiomeGenerator biome, Vector3 position)
+    {
+        if (!biome) return ItemType.Wood;
+        biome.GetBiomeBlend(position.x, position.z, out float snow, out float plains, out float desert, out float swamp);
+        if (snow > 0f && snow >= Mathf.Max(plains, desert, swamp)) return ItemType.SpruceLog;
+        if (swamp > 0f && swamp >= Mathf.Max(plains, desert, snow)) return ItemType.MangroveLog;
+        return ItemType.Wood;
+    }
+
     public static bool IsBuildingPiece(ItemType item)
-        => item == ItemType.Furnace || item == ItemType.WoodFoundation ||
+        => Shape(item) != item || FurnaceStation.IsStone(item) || item == ItemType.Furnace || item == ItemType.WoodFoundation ||
            item == ItemType.Wood ||
+           item == ItemType.PlainsStoneBlock ||
+           item == ItemType.DesertStoneBlock ||
+           item == ItemType.SwampStoneBlock ||
+           item == ItemType.IceStoneBlock ||
            item == ItemType.WoodBlock ||
            item == ItemType.WoodStairs ||
            item == ItemType.WoodWall ||
@@ -76,16 +120,22 @@ public static class ItemInfo
             ? 1
             : 64;
 
-    /// Short category label for the inspect popup.
     public static string GetCategory(ItemType item)
     {
+        if (Shape(item) != item) return Shape(item) == ItemType.Wood ? "Material" : "Building block";
         switch (item)
         {
             case ItemType.BasicSword:
             case ItemType.FireSword: return "Weapon";
             case ItemType.WaterBucket: return "Tool";
+            case ItemType.PlainsStoneBlock:
+            case ItemType.DesertStoneBlock:
+            case ItemType.SwampStoneBlock:
+            case ItemType.IceStoneBlock: return "Building block";
+            case ItemType.Furnace: return "Station";
             case ItemType.SpecialItem:
             case ItemType.RepairComponent: return "Quest item";
+            case ItemType.CookedMutton:
             case ItemType.Mutton:
             case ItemType.ChickenMeat:
             case ItemType.DeerMeat: return "Food";
@@ -93,16 +143,14 @@ public static class ItemInfo
         }
     }
 
-    /// The icon drawn for the item in every slot and on the ground.
     public static Sprite GetIcon(ItemType item) => ItemIcons.Get(item);
 
-    /// The name shown to the player, falling back to the enum name if none is set.
     public static string GetName(ItemType item)
         => names.TryGetValue(item, out var n) ? n : item.ToString();
 
-    /// The item's accent colour (used for glows and highlights), white if none is set.
     public static Color GetColor(ItemType item)
-        => colors.TryGetValue(item, out var c) ? c : Color.white;
+        => colors.TryGetValue(item, out var c) ? c : Shape(item) == item ? Color.white :
+            item.ToString().StartsWith("Spruce") ? new Color32(107, 78, 55, 255) : new Color32(155, 64, 50, 255);
 
     public static string DescribeWeapon(WeaponData data, string separator)
         => "Damage multiplier: " + data.damageMultiplier + separator +

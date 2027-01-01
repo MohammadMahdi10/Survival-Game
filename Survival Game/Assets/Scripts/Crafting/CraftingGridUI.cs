@@ -1,8 +1,6 @@
 using TMPro;
 using UnityEngine;
 
-/// Draws the crafting grid, result slot and recipe preview.
-/// Supports building materials, multiple crafting outputs and weapon statistics.
 public class CraftingGridUI : MonoBehaviour
 {
     [SerializeField] private CraftingGrid grid;
@@ -19,22 +17,22 @@ public class CraftingGridUI : MonoBehaviour
     private InventorySlotUI[] gridSlots;
     private InventorySlotUI outputSlot;
     private bool quitting;
+    public static CraftingGridUI Active { get; private set; }
 
-    /// Builds the crafting interface.
     private void Awake() => Build();
 
     private void OnApplicationQuit() => quitting = true;
 
-    /// Refreshes the crafting interface whenever the grid changes.
     private void OnEnable()
     {
+        Active = this;
         grid.Changed += Refresh;
         Refresh();
     }
 
-    /// Returns unused crafting ingredients to the inventory.
     private void OnDisable()
     {
+        if (Active == this) Active = null;
         grid.Changed -= Refresh;
 
         if (quitting) return;
@@ -48,7 +46,6 @@ public class CraftingGridUI : MonoBehaviour
         }
     }
 
-    /// Creates the crafting panel, ingredient slots, arrow and output slot.
     private void Build()
     {
         float step = slotSize + spacing;
@@ -97,22 +94,8 @@ public class CraftingGridUI : MonoBehaviour
                 true
             );
 
-            slot.OnClick = (_, right) =>
-            {
-                if (right && cursorStack.Held.IsEmpty)
-                {
-                    ItemInspectPopup.Show(
-                        grid.GetSlot(index),
-                        (RectTransform)slot.transform
-                    );
-
-                    return;
-                }
-
-                cursorStack.SetHeld(
-                    grid.Click(index, cursorStack.Held, right)
-                );
-            };
+            slot.RecipeOwner = this;
+            slot.OnClick = (_, right) => CursorClick(slot, right, false);
 
             ((RectTransform)slot.transform).anchoredPosition =
                 new Vector2(
@@ -123,7 +106,6 @@ public class CraftingGridUI : MonoBehaviour
             gridSlots[i] = slot;
         }
 
-        // Crafting arrow
         var arrow = UITheme.MakeImage(
             area,
             "Arrow",
@@ -142,7 +124,6 @@ public class CraftingGridUI : MonoBehaviour
             new Vector2(28f, 28f)
         );
 
-        // Crafting output
         outputSlot = InventorySlotUI.Create(
             area,
             slotSize,
@@ -150,22 +131,8 @@ public class CraftingGridUI : MonoBehaviour
             true
         );
 
-        outputSlot.OnClick = (_, right) =>
-        {
-            if (right && cursorStack.Held.IsEmpty)
-            {
-                ItemInspectPopup.Show(
-                    grid.Output,
-                    (RectTransform)outputSlot.transform
-                );
-
-                return;
-            }
-
-            cursorStack.SetHeld(
-                grid.TakeOutput(cursorStack.Held)
-            );
-        };
+        outputSlot.RecipeOwner = this;
+        outputSlot.OnClick = (_, right) => CursorClick(outputSlot, right, false);
 
         ((RectTransform)outputSlot.transform).anchoredPosition =
             new Vector2(
@@ -176,7 +143,6 @@ public class CraftingGridUI : MonoBehaviour
         StylePreview(area, contentW, gridSize);
     }
 
-    /// Positions and styles the recipe preview underneath the crafting grid.
     private void StylePreview(
         RectTransform area,
         float width,
@@ -202,7 +168,6 @@ public class CraftingGridUI : MonoBehaviour
         previewText.richText = true;
     }
 
-    /// Redraws the crafting grid and output.
     private void Refresh()
     {
         for (int i = 0; i < gridSlots.Length; i++)
@@ -215,7 +180,6 @@ public class CraftingGridUI : MonoBehaviour
         UpdatePreview();
     }
 
-    /// Displays recipe information, output quantities and relevant statistics.
     private void UpdatePreview()
     {
         if (previewText == null) return;
@@ -260,7 +224,6 @@ public class CraftingGridUI : MonoBehaviour
         }
     }
 
-    /// Returns weapon statistics when applicable.
     private string StatsLine(ItemType item)
     {
         if (weaponStats == null) return "";
@@ -272,5 +235,61 @@ public class CraftingGridUI : MonoBehaviour
         return "\nDamage " + data.damageMultiplier +
                ", range " + data.damageRange +
                ", " + data.damageType.ToString().ToLowerInvariant();
+    }
+
+    public bool IsRecipeCell(InventorySlotUI cell) =>
+        gridSlots != null && System.Array.IndexOf(gridSlots, cell) >= 0;
+
+    public bool Owns(InventorySlotUI cell)
+    {
+        if (!cell || !isActiveAndEnabled || cell.Furnace) return false;
+        if (cell == outputSlot || IsRecipeCell(cell)) return true;
+        return cell.BackpackOwner && cell.BackpackOwner.isActiveAndEnabled &&
+            cell.BackpackOwner.Uses(inventory, cursorStack) && cell.Index >= 0 && cell.Index < inventory.SlotCount;
+    }
+
+    public ItemStack Held => cursorStack.Held;
+    public void SetHand(ItemStack hand) => cursorStack.SetHeld(hand);
+
+    public ItemStack Read(InventorySlotUI cell)
+    {
+        if (cell == outputSlot) return grid.Output;
+        if (IsRecipeCell(cell)) return grid.GetSlot(cell.Index);
+        return inventory.GetSlot(cell.Index);
+    }
+
+    public int Room(InventorySlotUI cell, ItemType type)
+    {
+        if (!Owns(cell) || cell == outputSlot) return 0;
+        var item = Read(cell);
+        return !item.IsEmpty && item.type != type ? 0 : ItemInfo.MaxStack(type) - item.count;
+    }
+
+    public void Paint(InventorySlotUI cell, ref ItemStack hand, int n)
+    {
+        if (Room(cell, hand.type) <= 0) return;
+        if (IsRecipeCell(cell)) grid.PlaceHeld(cell.Index, ref hand, n);
+        else inventory.PlaceHeld(cell.Index, ref hand, n);
+    }
+
+    public bool Reclaim(InventorySlotUI cell, ItemType type, int n)
+    {
+        if (!Owns(cell) || cell == outputSlot) return false;
+        return IsRecipeCell(cell) ? grid.TakePaint(cell.Index, type, n) : inventory.TakeAmount(cell.Index, type, n);
+    }
+
+    public void CursorClick(InventorySlotUI cell, bool right, bool shift)
+    {
+        if (!Owns(cell)) return;
+        if (shift)
+        {
+            if (cell == outputSlot) grid.CraftToBag(inventory, -1, true);
+            else if (IsRecipeCell(cell)) grid.ToBag(inventory, cell.Index, -1, false);
+            else inventory.QuickRow(cell.Index);
+            return;
+        }
+        if (cell == outputSlot) SetHand(grid.TakeOutput(Held));
+        else if (IsRecipeCell(cell)) SetHand(grid.Click(cell.Index, Held, right));
+        else SetHand(inventory.Interact(cell.Index, Held, right));
     }
 }

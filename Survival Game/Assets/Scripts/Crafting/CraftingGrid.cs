@@ -15,7 +15,7 @@ public class CraftingGrid : MonoBehaviour
     public CraftingRecipe Match { get; private set; }
 
     public ItemStack Output
-        => Match != null && manager.IsUnlocked(Match)
+        => Match != null && (Match == furnaceRecipe || System.Array.IndexOf(buildingRecipes, Match) >= 0 || manager.IsUnlocked(Match))
             ? new ItemStack(Match.result, Match.resultCount)
             : ItemStack.Empty;
 
@@ -77,9 +77,104 @@ public class CraftingGrid : MonoBehaviour
         return items;
     }
 
+    private static readonly CraftingRecipe furnaceRecipe = new CraftingRecipe(
+        ItemType.Furnace, new[] { "SSS", "S S", "SSS" },
+        new Dictionary<char, ItemType> { ['S'] = ItemType.PlainsStone });
+
+    private static CraftingRecipe StoneBlock(ItemType stone, ItemType block)
+    {
+        return new CraftingRecipe(block, new[] { "SSS", "SSS", "SSS" },
+            new Dictionary<char, ItemType> { ['S'] = stone }, resultCount: 1);
+    }
+
+    private static CraftingRecipe Timber(ItemType result, ItemType plank, ItemType log, int count, params string[] rows)
+        => new CraftingRecipe(result, rows, new Dictionary<char, ItemType> { ['P'] = plank, ['L'] = log }, resultCount: count);
+
+    private static readonly CraftingRecipe[] buildingRecipes =
+    {
+        new CraftingRecipe(ItemType.SprucePlanks, ItemType.SpruceLog, 2),
+        Timber(ItemType.SpruceWall, ItemType.SprucePlanks, ItemType.SpruceLog, 4, "P"),
+        Timber(ItemType.SpruceStairs, ItemType.SprucePlanks, ItemType.SpruceLog, 4, "P ", " P"),
+        Timber(ItemType.SpruceStairs, ItemType.SprucePlanks, ItemType.SpruceLog, 4, "P  ", "   ", "  P"),
+        Timber(ItemType.SpruceDoor, ItemType.SprucePlanks, ItemType.SpruceLog, 1, "PPP"),
+        Timber(ItemType.SpruceDoor, ItemType.SprucePlanks, ItemType.SpruceLog, 1, "P", "P", "P"),
+        Timber(ItemType.SpruceFoundation, ItemType.SprucePlanks, ItemType.SpruceLog, 4, "PPP", "L L"),
+        new CraftingRecipe(ItemType.MangrovePlanks, ItemType.MangroveLog, 2),
+        Timber(ItemType.MangroveWall, ItemType.MangrovePlanks, ItemType.MangroveLog, 4, "P"),
+        Timber(ItemType.MangroveStairs, ItemType.MangrovePlanks, ItemType.MangroveLog, 4, "P ", " P"),
+        Timber(ItemType.MangroveStairs, ItemType.MangrovePlanks, ItemType.MangroveLog, 4, "P  ", "   ", "  P"),
+        Timber(ItemType.MangroveDoor, ItemType.MangrovePlanks, ItemType.MangroveLog, 1, "PPP"),
+        Timber(ItemType.MangroveDoor, ItemType.MangrovePlanks, ItemType.MangroveLog, 1, "P", "P", "P"),
+        Timber(ItemType.MangroveFoundation, ItemType.MangrovePlanks, ItemType.MangroveLog, 4, "PPP", "L L"),
+        StoneBlock(ItemType.PlainsStone, ItemType.PlainsStoneBlock),
+        StoneBlock(ItemType.DesertStone, ItemType.DesertStoneBlock),
+        StoneBlock(ItemType.SwampStone, ItemType.SwampStoneBlock),
+        StoneBlock(ItemType.IceStone, ItemType.IceStoneBlock),
+    };
+
     private void Recalculate()
     {
-        Match = manager.FindMatch(slots, Size);
+        Match = null;
+        foreach (var recipe in buildingRecipes)
+        {
+            if (!recipe.Matches(slots, Size)) continue;
+            Match = recipe;
+            break;
+        }
+        if (Match == null) Match = manager.FindMatch(slots, Size);
+        if (Match == null && furnaceRecipe.Matches(slots, Size))
+            Match = furnaceRecipe;
         Changed?.Invoke();
+    }
+
+    public void ToBag(GridInventory bag, int source, int target, bool single)
+    {
+        if (source < 0 || source >= slots.Length || slots[source].IsEmpty) return;
+        var item = slots[source];
+        int n = single ? 1 : item.count;
+        if (target >= 0) n = Mathf.Min(n, ItemInfo.MaxStack(item.type) - bag.GetSlot(target).count);
+        if (n <= 0 || !bag.StoreAt(target, new ItemStack(item.type, n))) return;
+        slots[source].count -= n;
+        if (slots[source].IsEmpty) slots[source] = ItemStack.Empty;
+        Recalculate();
+    }
+
+    public void CraftToBag(GridInventory bag, int target, bool repeat)
+    {
+        var first = Match;
+
+        int limit = 0;
+        foreach (var item in slots) limit += item.count;
+        while (limit-- > 0 && Match == first)
+        {
+            var result = Output;
+            if (result.IsEmpty || !bag.StoreAt(target, result)) break;
+            first.Consume(slots);
+            Recalculate();
+            if (!repeat) break;
+        }
+    }
+
+    public void PlaceHeld(int index, ref ItemStack hand, int n)
+    {
+        if (index < 0 || index >= slots.Length || hand.IsEmpty) return;
+        var dest = slots[index];
+        if (!dest.IsEmpty && dest.type != hand.type) return;
+        n = Mathf.Min(Mathf.Min(hand.count, n), ItemInfo.MaxStack(hand.type) - dest.count);
+        if (n <= 0) return;
+        slots[index] = new ItemStack(hand.type, dest.count + n);
+        hand.count -= n;
+        if (hand.IsEmpty) hand = ItemStack.Empty;
+        Recalculate();
+    }
+
+    public bool TakePaint(int index, ItemType type, int n)
+    {
+        if (index < 0 || index >= slots.Length || n <= 0 ||
+            slots[index].type != type || slots[index].count < n) return false;
+        slots[index].count -= n;
+        if (slots[index].IsEmpty) slots[index] = ItemStack.Empty;
+        Recalculate();
+        return true;
     }
 }

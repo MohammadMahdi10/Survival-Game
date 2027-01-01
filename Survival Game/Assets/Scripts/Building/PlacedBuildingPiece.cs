@@ -5,10 +5,10 @@ public sealed class PlacedBuildingPiece : MonoBehaviour
     public ItemType Kind { get; private set; }
 
     public bool Thin =>
-        Kind == ItemType.WoodWall ||
-        Kind == ItemType.WoodDoor;
+        ItemInfo.Shape(Kind) == ItemType.WoodWall ||
+        ItemInfo.Shape(Kind) == ItemType.WoodDoor;
 
-    public bool IsDoor => Kind == ItemType.WoodDoor;
+    public bool IsDoor => ItemInfo.Shape(Kind) == ItemType.WoodDoor;
 
     public float Height => IsDoor ? 2f : 1f;
 
