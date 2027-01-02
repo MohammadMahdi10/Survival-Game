@@ -137,9 +137,11 @@ public sealed class PlacedBuildingPiece : MonoBehaviour
             pairedDoor.pairedDoor = null;
     }
 
-    public void Toggle(Vector3 eye)
+    public void Toggle(Vector3 eye) => TryToggle(eye);
+
+    public bool TryToggle(Vector3 eye)
     {
-        if (!hinge) return;
+        if (!hinge) return false;
 
         float playerSide =
             Mathf.Sign(transform.InverseTransformPoint(eye).z);
@@ -161,7 +163,7 @@ public sealed class PlacedBuildingPiece : MonoBehaviour
             if (open || !Clear(desired))
             {
                 PromptUI.Show("Door blocked");
-                return;
+                return false;
             }
         }
 
@@ -169,6 +171,7 @@ public sealed class PlacedBuildingPiece : MonoBehaviour
         targetRotation = desired;
 
         enabled = true;
+        return true;
     }
 
     private bool Clear(Quaternion destination)

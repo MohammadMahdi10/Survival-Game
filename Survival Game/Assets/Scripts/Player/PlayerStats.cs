@@ -1,11 +1,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-/// Handles the player's stats and survival mechanics.
-/// Manages health, stamina, hunger, damage reduction, difficulty scaling, and death.
 public class PlayerStats : MonoBehaviour
 {
     [Header("Health")]
@@ -50,14 +47,54 @@ public class PlayerStats : MonoBehaviour
 
     private bool sprinting;
     private bool blocking;
-    private bool isDead = false;
+    private bool isDead;
+    private bool hasSpawn;
+    private Vector3 firstSpawn;
+    private ProceduralTerrainStreamer terrain;
+    private readonly List<MonoBehaviour> suspended = new();
+    private float protectedUntil;
+    private Button respawnControl;
+
+    private void Start()
+    {
+        terrain = FindFirstObjectByType<ProceduralTerrainStreamer>();
+        RememberSpawn();
+        if (!dayNightManager) dayNightManager = FindFirstObjectByType<DayNightManager>();
+        if (!respawnButton && gameOverUI)
+        {
+            foreach (var control in gameOverUI.GetComponentsInChildren<Button>(true))
+                if (control.name.Replace(" ", "") == "RespawnButton")
+                {
+                    respawnButton = control.gameObject;
+                    break;
+                }
+        }
+        if (respawnButton)
+        {
+            respawnControl = respawnButton.GetComponent<Button>();
+            if (respawnControl && respawnControl.onClick.GetPersistentEventCount() == 0)
+                respawnControl.onClick.AddListener(RestartGame);
+        }
+    }
+
+    private void RememberSpawn()
+    {
+        if (hasSpawn || (terrain && !terrain.WorldReady)) return;
+        firstSpawn = transform.position;
+        hasSpawn = true;
+    }
+
+    private void OnDestroy()
+    {
+        if (respawnControl) respawnControl.onClick.RemoveListener(RestartGame);
+    }
 
     [Header("Stat Bar Fills")]
     public Image healthFill;
     public Image hungerFill;
     public Image staminaFill;
 
-    [Header("Hardcore Mode")]
+    [Header("Clock and respawn")]
     public DayNightManager dayNightManager;
     public GameObject respawnButton;
 
@@ -78,8 +115,6 @@ public class PlayerStats : MonoBehaviour
     private float baseMaxStamina;
     private float baseHungerDrain;
 
-    /// Initialises the player's stats and stores their base values.
-    /// Hides the Game Over UI and ensures current stats are within their limits.
     private void Awake()
     {
         currentHealth = Mathf.Clamp(currentHealth, 0f, maxHealth);
@@ -94,9 +129,20 @@ public class PlayerStats : MonoBehaviour
         baseHungerDrain = hungerDrain;
     }
 
-    // Updates the stats in time and adds a feed button
     private void Update()
     {
+        if (isDead)
+        {
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard != null && keyboard.rKey.wasPressedThisFrame) RestartGame();
+            return;
+        }
+        RememberSpawn();
+        if (currentHealth <= 0f)
+        {
+            Die();
+            return;
+        }
         UpdateStatBars();
 
         if (currentHunger <= 20f)
@@ -111,7 +157,6 @@ public class PlayerStats : MonoBehaviour
         UpdateHunger();
     }
 
-    //Calculates how stamina should be updated per frame as well as use a cooldown for regen
     private void UpdateStamina()
     {
         float drainMultiplier = 0f;
@@ -155,7 +200,7 @@ public class PlayerStats : MonoBehaviour
 
                 ChangeStamina(staminaRegenRate * Time.deltaTime);
             }
-            
+
             else if (currentStamina >= maxStamina)
             {
                 staminaGaining = false;
@@ -163,12 +208,12 @@ public class PlayerStats : MonoBehaviour
         }
     }
 
-    //Calculates how hunger should be updated per frame as well as use a cooldown for regen
     private void UpdateHunger()
     {
         if (currentHunger == 0)
         {
             TakeDamage(Time.deltaTime);
+            if (isDead) return;
         }
 
         if (hungerCooldownReady && !hungerGaining)
@@ -188,62 +233,89 @@ public class PlayerStats : MonoBehaviour
         }
     }
 
-    /// Updates whether the player is sprinting.
-    /// Prevents sprinting when the player has no stamina remaining.
     public void SetSprinting(bool active)
     {
         sprinting = active && currentStamina > 0f;
     }
 
-    /// Updates whether the player is blocking.
-    /// Reduces incoming damage while blocking and restores normal damage when blocking stops.
     public void SetBlocking(bool active)
     {
         blocking = active && currentStamina > 0f;
         damageReduction = blocking ? 0.1f : 1f;
     }
 
-    /// Handles the player's death.
-    /// Displays the Game Over UI, disables player controls, and freezes the game.
-    /// Hides the respawn button when hardcore mode is active.
     private void Die()
     {
+        if (isDead) return;
         isDead = true;
-        Debug.Log("Player has died!");
-
-        // Displays the Game Over overlay.
-        if (gameOverUI != null)
-            gameOverUI.SetActive(true);
-
-        // Unlocks and displays the cursor for button interaction.
+        currentHealth = 0f;
+        UpdateStatBars();
+        StopAllCoroutines();
+        staminaCooldownCoroutine = null;
+        hungerCooldownCoroutine = null;
+        var panel = GetComponentInChildren<FurnacePanel>(true);
+        if (panel && panel.IsOpen) panel.Close();
+        var movement = GetComponent<PlayerMovement>();
+        if (movement) movement.StopMovement();
+        suspended.Clear();
+        foreach (var script in GetComponentsInChildren<MonoBehaviour>())
+        {
+            if (script == this || !script.enabled) continue;
+            suspended.Add(script);
+            script.enabled = false;
+        }
+        if (gameOverUI) gameOverUI.SetActive(true);
+        if (respawnButton) respawnButton.SetActive(true);
+        if (respawnControl) respawnControl.interactable = true;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
-
-        // Disables movement, camera, and other scripts on the player and its children.
-        MonoBehaviour[] scripts = GetComponentsInChildren<MonoBehaviour>();
-        foreach (var script in scripts)
-        {
-            if (script != this)
-            {
-                script.enabled = false;
-            }
-        }
-
-        // Freezes the game when the player dies.
         Time.timeScale = 0f;
     }
 
-    /// Restarts the current scene.
-    /// Resets the game's time scale before reloading the scene.
+    public void Respawn() => RestartGame();
+
     public void RestartGame()
     {
+        if (!isDead) return;
+        if (terrain && terrain.IsInsideCave) terrain.ResumeOutdoorWorld();
+        if (!RespawnAnchor.TryDestination(transform, out var position))
+            position = hasSpawn ? firstSpawn : transform.position;
+        var controller = GetComponent<CharacterController>();
+        bool resume = controller && controller.enabled;
+        if (resume) controller.enabled = false;
+        transform.position = position;
+        if (TryGetComponent<Rigidbody>(out var body))
+        {
+            body.position = position;
+            if (!body.isKinematic)
+            {
+                body.velocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+        }
+        Physics.SyncTransforms();
+        if (resume) controller.enabled = true;
+        currentHealth = maxHealth;
+        currentStamina = maxStamina;
+        currentHunger = maxHunger;
+        remainingHungerGain = 0f;
+        staminaCooldownReady = hungerCooldownReady = true;
+        staminaGaining = hungerGaining = false;
+        blocking = sprinting = false;
+        damageReduction = 1f;
+        protectedUntil = Time.time + 1.5f;
+        if (gameOverUI) gameOverUI.SetActive(false);
+        if (respawnButton && (!gameOverUI || !respawnButton.transform.IsChildOf(gameOverUI.transform)))
+            respawnButton.SetActive(false);
+        isDead = false;
+        foreach (var script in suspended) if (script) script.enabled = true;
+        suspended.Clear();
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
         Time.timeScale = 1f;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        UpdateStatBars();
     }
 
-
-    /// Changes the player's stamina by the specified amount.
-    /// Allows stamina to increase or decrease without exceeding its limits.
     public void ChangeStamina(float amount)
     {
         currentStamina = Mathf.Clamp(
@@ -251,7 +323,6 @@ public class PlayerStats : MonoBehaviour
         );
     }
 
-    // Creates a cooldown timer for stamina
     private IEnumerator StaminaCooldown()
     {
         staminaCooldownReady = false;
@@ -262,8 +333,6 @@ public class PlayerStats : MonoBehaviour
         staminaCooldownCoroutine = null;
     }
 
-    /// Changes the player's hunger by the specified amount.
-    /// Allows hunger to increase or decrease without exceeding its limits.
     public void ChangeHunger(float amount)
     {
         currentHunger = Mathf.Clamp(
@@ -271,7 +340,6 @@ public class PlayerStats : MonoBehaviour
         );
     }
 
-    // Creates a cooldown timer for hunger
     private IEnumerator HungerCooldown(float duration)
     {
         hungerCooldownReady = false;
@@ -280,7 +348,6 @@ public class PlayerStats : MonoBehaviour
         hungerCooldownCoroutine = null;
     }
 
-    // Adds hunger to the player and heals the player based on the hunger
     public void GainHunger(float amount)
     {
         if (amount <= 0f)
@@ -290,14 +357,14 @@ public class PlayerStats : MonoBehaviour
 
         float healthAmount;
 
-        if (Mathf.Ceil(Mathf.Clamp(currentHunger+amount,0,maxHunger)) >= maxHunger)
+        if (Mathf.Ceil(Mathf.Clamp(currentHunger + amount, 0, maxHunger)) >= maxHunger)
         {
-            healthAmount = (actualGain/2f) + (currentHunger - actualGain);
+            healthAmount = (actualGain / 2f) + (currentHunger - actualGain);
         }
 
         else
         {
-            healthAmount = actualGain/2f;
+            healthAmount = actualGain / 2f;
         }
 
         if (actualGain > 0f)
@@ -318,39 +385,27 @@ public class PlayerStats : MonoBehaviour
         Heal(healthAmount);
     }
 
-    /// Changes the player's health by the specified amount.
-    /// Allows health to increase or decrease without exceeding its limits.
     public void ChangeHealth(float amount)
     {
-        currentHealth = Mathf.Clamp(
-            currentHealth + amount, 0f, maxHealth
-        );
+        if (isDead || (amount < 0f && Time.time < protectedUntil)) return;
+        currentHealth = Mathf.Clamp(currentHealth + amount, 0f, maxHealth);
+        if (currentHealth <= 0f) Die();
     }
 
-    // Calculates damage and take the damage from the player
     public void TakeDamage(float amount)
     {
-        if (isDead) return;
-
-        currentHealth = Mathf.Clamp(
-            currentHealth - (damageReduction * amount),
-            0f, maxHealth
-        );
-
-        if (currentHealth <= 0f)
-            Die();
+        if (isDead || Time.time < protectedUntil) return;
+        ChangeHealth(-damageReduction * amount);
     }
 
-    // Starts the healing with amounts for the player.
     public void Heal(float amount)
     {
-        if (amount <= 0f)
+        if (isDead || amount <= 0f)
             return;
 
         StartCoroutine(HealthGain(amount));
     }
 
-    // Heals the player gradually.
     private IEnumerator HealthGain(float healthAmount)
     {
         while (healthAmount > 0f && currentHealth < maxHealth)
@@ -368,8 +423,6 @@ public class PlayerStats : MonoBehaviour
         }
     }
 
-    /// Updates the health, hunger, and stamina UI bars.
-    /// Sets each bar's fill amount based on the player's current stats.
     private void UpdateStatBars()
     {
         if (healthFill != null)

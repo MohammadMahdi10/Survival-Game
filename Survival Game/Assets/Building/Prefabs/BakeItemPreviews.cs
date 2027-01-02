@@ -13,6 +13,17 @@ public static class BakeItemPreviews
     const int Size = 512;
     static readonly Dictionary<string, ItemType> names = new(StringComparer.OrdinalIgnoreCase)
     {
+        {"plainsstonewall",ItemType.PlainsStoneWall},
+        {"plainsstonestairs",ItemType.PlainsStoneStairs},
+        {"desertstonewall",ItemType.DesertStoneWall},
+        {"desertstonestairs",ItemType.DesertStoneStairs},
+        {"swampstonewall",ItemType.SwampStoneWall},
+        {"swampstonestairs",ItemType.SwampStoneStairs},
+        {"icestonewall",ItemType.IceStoneWall},
+        {"icestonestairs",ItemType.IceStoneStairs},
+        {"dirt",ItemType.Dirt},
+        {"chest",ItemType.Chest},
+        {"respawnanchor",ItemType.RespawnAnchor},
         {"sprucelog",ItemType.SpruceLog},
         {"spruceplanks",ItemType.SprucePlanks},
         {"sprucewall",ItemType.SpruceWall},
@@ -42,6 +53,192 @@ public static class BakeItemPreviews
         {"swamprock",ItemType.SwampStone},{"icestone",ItemType.IceStone},
         {"snowstone",ItemType.IceStone},{"icerock",ItemType.IceStone},{"snowrock",ItemType.IceStone}
     };
+
+    const string BuildFolder = Folder + "/Resources/Settlement";
+    const string MaterialFolder = "Assets/Building/Materials/Settlement";
+
+    [MenuItem("Tools/Building/Create Stone Pieces Ground and Chest")]
+    static void CreateSettlement()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        Directory.CreateDirectory(BuildFolder);
+        Directory.CreateDirectory(MaterialFolder);
+        AssetDatabase.Refresh();
+        foreach (string biome in new[] { "Plains", "Desert", "Swamp", "Ice" })
+        {
+            string id = biome + "Stone";
+            var original = AssetDatabase.LoadAssetAtPath<GameObject>(Folder + "/" + id + "Block.prefab");
+            if (!original)
+            {
+                var ingredient = (ItemType)Enum.Parse(typeof(ItemType), id);
+                var block = (ItemType)Enum.Parse(typeof(ItemType), id + "Block");
+                MakeBlock(ingredient, block);
+                original = AssetDatabase.LoadAssetAtPath<GameObject>(Folder + "/" + id + "Block.prefab");
+            }
+            if (!original)
+            {
+                Debug.LogError("Missing stone block " + id);
+                continue;
+            }
+            Material Part(string label)
+            {
+                var t = original.transform.Find(label);
+                var r = t ? t.GetComponent<MeshRenderer>() : null;
+                return r ? r.sharedMaterial : null;
+            }
+            var dark = Part("Core");
+            var mid = Part("Stone1");
+            var light = Part("Stone2");
+            if (!dark || !mid || !light)
+            {
+                var mesh = original.GetComponentInChildren<MeshRenderer>();
+                if (!mesh || !mesh.sharedMaterial)
+                {
+                    Debug.LogError("No stone material on " + id);
+                    continue;
+                }
+                if (!mid) mid = mesh.sharedMaterial;
+                if (!light) light = mid;
+                if (!dark) dark = mid;
+            }
+            CreatePiece(id + "Wall", root =>
+            {
+                Box(root, "Core", Vector3.zero, new Vector3(.99f, .99f, .125f), dark);
+                root.AddComponent<BoxCollider>().size = new Vector3(1, 1, .14f);
+                for (int row = 0; row < 4; row++)
+                {
+                    int n = row % 2 == 0 ? 2 : 3;
+                    float x = -.5f;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float w = n == 2 || i == 1 ? .5f : .25f;
+                        Box(root, "Brick" + row + "Part" + i, new Vector3(x + w / 2f, -.375f + row * .25f, 0),
+                            new Vector3(w - .009f, .241f, .14f), (row + i) % 3 == 0 ? light : mid);
+                        x += w;
+                    }
+                }
+            });
+            CreatePiece(id + "Stairs", root =>
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    float h = (i + 1) * .25f;
+                    float z = -.375f + i * .25f;
+                    var col = root.AddComponent<BoxCollider>();
+                    col.center = new Vector3(0, -.5f + h / 2f, z);
+                    col.size = new Vector3(1, h, .25f);
+                    Box(root, "Step" + i, col.center, new Vector3(.99f, h - .012f, .245f), dark);
+                    float split = i % 2 == 0 ? -.1f : .13f;
+                    float y = -.5f + h / 2f;
+                    Box(root, "Left" + i, new Vector3((split - .5f) / 2f, y, z),
+                        new Vector3(.494f + split, h, .239f), i % 2 == 0 ? light : mid);
+                    Box(root, "Right" + i, new Vector3((split + .5f) / 2f, y, z),
+                        new Vector3(.494f - split, h, .239f), i % 2 == 0 ? mid : light);
+                }
+            });
+        }
+        TerrainCube("Dirt", "805539", "A8754C", "553A2C");
+        TerrainCube("Sand", "E5BC72", "F8DC98", "CC9651");
+        CreatePiece("Chest", root =>
+        {
+            var wood = Finish("ChestOak", "99542C");
+            var honey = Finish("ChestHoney", "BD7638");
+            var rim = Finish("ChestRim", "56331F");
+            var iron = Finish("ChestIron", "373A41");
+            var brass = Finish("ChestBrass", "E3AE4C");
+            var body = root.AddComponent<BoxCollider>();
+            body.size = new Vector3(.96f, .86f, .85f);
+            body.center = new Vector3(0, -.07f, 0);
+            Box(root, "Shell", new Vector3(0, -.19f, 0), new Vector3(.91f, .59f, .76f), rim);
+            for (int i = 0; i < 3; i++)
+                Box(root, "Plank" + i, new Vector3(0, -.37f + i * .173f, 0), new Vector3(.93f, .165f, .78f), i == 1 ? honey : wood);
+            Box(root, "Base", new Vector3(0, -.46f, 0), new Vector3(.955f, .08f, .808f), rim);
+            Box(root, "Lid", new Vector3(0, .218f, 0), new Vector3(.946f, .207f, .8f), honey);
+            Box(root, "LidRim", new Vector3(0, .13f, 0), new Vector3(.96f, .055f, .82f), rim);
+            foreach (int sign in new[] { -1, 1 })
+            {
+                Box(root, "Band" + (sign + 1), new Vector3(sign * .355f, -.066f, 0), new Vector3(.085f, .84f, .828f), iron);
+                for (int j = 0; j < 3; j++)
+                    Box(root, "Rivet" + (sign + 1) + "Row" + j, new Vector3(sign * .355f, -.39f + j * .325f, .417f), Vector3.one * .031f, brass);
+            }
+            Box(root, "Plate", new Vector3(0, .09f, .416f), new Vector3(.19f, .235f, .034f), iron);
+            Box(root, "Latch", new Vector3(0, .085f, .445f), new Vector3(.107f, .163f, .045f), brass);
+            Box(root, "Key", new Vector3(0, .083f, .47f), new Vector3(.03f, .06f, .01f), rim);
+        });
+        AssetDatabase.SaveAssets();
+        AssetDatabase.Refresh();
+        foreach (string path in Directory.GetFiles(BuildFolder, "*.prefab"))
+            if (Enum.TryParse<ItemType>(Path.GetFileNameWithoutExtension(path), out var kind))
+                BakeOnly(kind);
+        Selection.activeObject = AssetDatabase.LoadAssetAtPath<DefaultAsset>(BuildFolder);
+    }
+
+    static Material Finish(string label, string hex)
+    {
+        string path = MaterialFolder + "/" + label + ".mat";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (mat) return mat;
+        var shader = Shader.Find("Standard");
+        if (!shader) throw new Exception("Standard shader unavailable");
+        mat = new Material(shader) { name = label };
+        ColorUtility.TryParseHtmlString("#" + hex, out var colour);
+        mat.color = colour;
+        mat.SetFloat("_Glossiness", .07f);
+        AssetDatabase.CreateAsset(mat, path);
+        return mat;
+    }
+
+    static void Box(GameObject root, string label, Vector3 position, Vector3 size, Material material)
+    {
+        var part = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        part.name = label;
+        part.transform.SetParent(root.transform, false);
+        part.transform.localPosition = position;
+        part.transform.localScale = size;
+        part.GetComponent<MeshRenderer>().sharedMaterial = material;
+        Object.DestroyImmediate(part.GetComponent<BoxCollider>());
+    }
+
+    static void TerrainCube(string label, string baseHex, string lightHex, string darkHex)
+    {
+        CreatePiece(label, root =>
+        {
+            var mid = Finish(label + "Base", baseHex);
+            var light = Finish(label + "Light", lightHex);
+            var dark = Finish(label + "Dark", darkHex);
+            root.AddComponent<BoxCollider>().size = Vector3.one;
+            Box(root, "Body", Vector3.zero, Vector3.one * .996f, mid);
+            var rng = new System.Random(label == "Sand" ? 51 : 27);
+            int index = 0;
+            foreach (var normal in new[] { Vector3.up, Vector3.down, Vector3.left, Vector3.right, Vector3.back, Vector3.forward })
+            {
+                var axis = normal.y == 0 ? Vector3.up : Vector3.forward;
+                var across = Vector3.Cross(normal, axis);
+                for (int row = 0; row < 4; row++)
+                {
+                    float u = (float)rng.NextDouble() * .66f - .33f;
+                    float v = (row - 1.5f) * .222f + (float)rng.NextDouble() * .055f;
+                    Vector3 size = normal * .002f + axis * .064f + across * (.085f + (float)rng.NextDouble() * .14f);
+                    Box(root, "Grain" + index++, normal * .499f + axis * v + across * u,
+                        new Vector3(Mathf.Abs(size.x), Mathf.Abs(size.y), Mathf.Abs(size.z)), row % 2 == 0 ? light : dark);
+                }
+            }
+        });
+    }
+
+    static void CreatePiece(string label, Action<GameObject> build)
+    {
+        string file = BuildFolder + "/" + label + ".prefab";
+        if (File.Exists(file)) return;
+        var root = new GameObject(label);
+        try
+        {
+            build(root);
+            if (!PrefabUtility.SaveAsPrefabAsset(root, file)) throw new Exception("Could not save " + file);
+        }
+        finally { Object.DestroyImmediate(root); }
+    }
+
 
     const string Palette = "Assets/Building/Materials/WoodVariants";
     const string SourceTag = "WoodVariantSource=";
@@ -266,6 +463,9 @@ public static class BakeItemPreviews
 
     [MenuItem("Tools/Inventory/Bake Prefab Icons")]
     static void Bake() => BakeOnly(null);
+
+    [MenuItem("Tools/Building/Bake Respawn Anchor")]
+    static void BakeAnchor() => BakeOnly(ItemType.RespawnAnchor);
 
     [MenuItem("Tools/Building/Create Desert Swamp and Ice Blocks")]
     static void MakeOtherBlocks()

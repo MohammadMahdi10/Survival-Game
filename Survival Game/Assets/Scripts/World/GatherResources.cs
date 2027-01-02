@@ -99,6 +99,14 @@ public class GatherableResource : MonoBehaviour
         enabled = true;
     }
 
+    public static int StoneHits(float width)
+    {
+        if (width < 1.5f) return 5;
+        if (width < 3f) return 8;
+        if (width < 6f) return 12;
+        return 16;
+    }
+
     private void EnsureInitialised()
     {
         if (initialised) return;
@@ -131,6 +139,14 @@ public class GatherableResource : MonoBehaviour
         pivot = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
         height = Mathf.Max(0.5f, bounds.size.y);
         stoneWidth = StoneYield.Width(bounds);
+        if (FurnaceStation.IsStone(resourceType))
+        {
+            MaxHits = StoneHits(stoneWidth);
+            if (maxHits > 0) MaxHits = Mathf.Min(MaxHits, maxHits);
+            if (minHits > 0) MaxHits = Mathf.Max(MaxHits, minHits);
+            HitsLeft = MaxHits;
+            return;
+        }
 
         float baseMagnitude = Mathf.Max(0.0001f, spawnScale.magnitude);
         float ratio = transform.localScale.magnitude / baseMagnitude;

@@ -7,6 +7,8 @@ using System.Collections.Generic;
 [DisallowMultipleComponent]
 public sealed class GridBuilder : MonoBehaviour
 {
+    public static event System.Action<Hotbar> PiecePlaced;
+
     [Header("Player")]
     [SerializeField] private Hotbar hotbar;
     [SerializeField] private Camera view;
@@ -36,6 +38,28 @@ public sealed class GridBuilder : MonoBehaviour
     [SerializeField] private GameObject mangroveStairs;
     [SerializeField] private GameObject mangroveDoor;
     [SerializeField] private GameObject mangroveFoundation;
+    [Header("Stone stairs and walls")]
+    [SerializeField] private GameObject plainsStoneWallPrefab;
+    [SerializeField] private GameObject plainsStoneStairsPrefab;
+    [SerializeField] private GameObject desertStoneWallPrefab;
+    [SerializeField] private GameObject desertStoneStairsPrefab;
+    [SerializeField] private GameObject swampStoneWallPrefab;
+    [SerializeField] private GameObject swampStoneStairsPrefab;
+    [SerializeField] private GameObject iceStoneWallPrefab;
+    [SerializeField] private GameObject iceStoneStairsPrefab;
+    [Header("Ground and storage")]
+    [SerializeField] private GameObject dirtPrefab;
+    [SerializeField] private GameObject chestPrefab;
+    [SerializeField] private GameObject respawnAnchorPrefab;
+    [SerializeField] private GameObject sandPrefab;
+    [SerializeField, Min(.1f)] private float dirtSeconds = .55f;
+    [SerializeField, Min(.1f)] private float stoneWallSeconds = 1.2f;
+    [SerializeField, Min(.1f)] private float stoneStairSeconds = 1.5f;
+    private ChestWorld chests;
+    private Vector2Int digCell;
+    private ItemType digMaterial;
+    private readonly Dictionary<ItemType, GameObject> generated = new();
+
     [Header("Placement")]
     [SerializeField, Min(1)] private float reach = 5f;
 
@@ -110,6 +134,20 @@ public sealed class GridBuilder : MonoBehaviour
     private void Update()
     {
         var keys = Keyboard.current;
+        if (keys != null && keys.f10Key.wasPressedThisFrame && hotbar && hotbar.Inventory &&
+            Cursor.lockState == CursorLockMode.Locked && Time.timeScale > 0f)
+        {
+            hotbar.Inventory.TryAddItem(ItemType.RespawnAnchor, 2);
+            return;
+        }
+        if (keys != null && keys.f9Key.wasPressedThisFrame && hotbar && hotbar.Inventory &&
+            Cursor.lockState == CursorLockMode.Locked && Time.timeScale > 0f)
+        {
+            foreach (var test in new[] { ItemType.Chest, ItemType.Dirt, ItemType.Sand, ItemType.PlainsStoneBlock,
+                ItemType.DesertStoneBlock, ItemType.SwampStoneBlock, ItemType.IceStoneBlock })
+                hotbar.Inventory.TryAddItem(test, test == ItemType.Chest ? 2 : 8);
+            return;
+        }
         if (keys != null && keys.f8Key.wasPressedThisFrame && hotbar && hotbar.Inventory &&
             Cursor.lockState == CursorLockMode.Locked && Time.timeScale > 0f)
         {
@@ -193,6 +231,7 @@ public sealed class GridBuilder : MonoBehaviour
     private void Awake()
     {
         if (!furnacePanel) furnacePanel = GetComponent<FurnacePanel>();
+        if (furnacePanel) furnacePanel.InteractionMotion += PlayInteraction;
         if (!playerRoot) playerRoot = transform;
         if (!hotbar) hotbar = FindFirstObjectByType<Hotbar>();
         if (!view) view = Camera.main;
@@ -211,8 +250,14 @@ public sealed class GridBuilder : MonoBehaviour
         lineMesh.MarkDynamic();
     }
 
+    private void PlayInteraction()
+    {
+        PiecePlaced?.Invoke(hotbar);
+    }
+
     private void OnDestroy()
     {
+        if (furnacePanel) furnacePanel.InteractionMotion -= PlayInteraction;
         if (preview) Destroy(preview);
         if (lineMesh) Destroy(lineMesh);
     }
@@ -232,8 +277,28 @@ public sealed class GridBuilder : MonoBehaviour
         GUI.color = previous;
     }
 
+    private GameObject Generated(ItemType kind, GameObject assigned)
+    {
+        if (assigned) return assigned;
+        if (!generated.TryGetValue(kind, out var prefab))
+            generated[kind] = prefab = Resources.Load<GameObject>("Settlement/" + kind);
+        return prefab;
+    }
+
     private GameObject Model(ItemType kind) => kind switch
     {
+        ItemType.PlainsStoneWall => Generated(kind, plainsStoneWallPrefab),
+        ItemType.PlainsStoneStairs => Generated(kind, plainsStoneStairsPrefab),
+        ItemType.DesertStoneWall => Generated(kind, desertStoneWallPrefab),
+        ItemType.DesertStoneStairs => Generated(kind, desertStoneStairsPrefab),
+        ItemType.SwampStoneWall => Generated(kind, swampStoneWallPrefab),
+        ItemType.SwampStoneStairs => Generated(kind, swampStoneStairsPrefab),
+        ItemType.IceStoneWall => Generated(kind, iceStoneWallPrefab),
+        ItemType.IceStoneStairs => Generated(kind, iceStoneStairsPrefab),
+        ItemType.Dirt => Generated(kind, dirtPrefab),
+        ItemType.Chest => Generated(kind, chestPrefab),
+        ItemType.RespawnAnchor => Generated(kind, respawnAnchorPrefab),
+        ItemType.Sand => Generated(kind, sandPrefab),
         ItemType.SpruceLog when spruceLog != null => spruceLog,
         ItemType.SprucePlanks when sprucePlanks != null => sprucePlanks,
         ItemType.SpruceWall when spruceWall != null => spruceWall,
@@ -549,7 +614,7 @@ public sealed class GridBuilder : MonoBehaviour
             );
         }
 
-        if (kind == ItemType.Furnace) rot = Quaternion.LookRotation(-facing);
+        if (kind == ItemType.Furnace || kind == ItemType.Chest) rot = Quaternion.LookRotation(-facing);
         if (kind == ItemType.Wood)
         {
             if (!support || Mathf.Abs(hit.normal.y) > 0.7f)
@@ -746,6 +811,12 @@ public sealed class GridBuilder : MonoBehaviour
 
     private float SecondsFor(ItemType item)
     {
+        if (item == ItemType.Dirt) return dirtSeconds;
+        if (item == ItemType.Sand) return sandSeconds;
+        if (item == ItemType.RespawnAnchor) return stoneBlockSeconds;
+        if (item == ItemType.Chest) return logSeconds;
+        if (item is ItemType.PlainsStoneWall or ItemType.DesertStoneWall or ItemType.SwampStoneWall or ItemType.IceStoneWall) return stoneWallSeconds;
+        if (item is ItemType.PlainsStoneStairs or ItemType.DesertStoneStairs or ItemType.SwampStoneStairs or ItemType.IceStoneStairs) return stoneStairSeconds;
         if (FurnaceStation.IsStone(item)) return smallStoneSeconds;
         return ItemInfo.Shape(item) switch
         {
@@ -843,10 +914,16 @@ public sealed class GridBuilder : MonoBehaviour
         obj.transform.SetPositionAndRotation(at - normal * (bounds.min.y + .012f), rot);
         obj.AddComponent<PlacedBuildingPiece>().Setup(type);
         if (!hotbar.Inventory.TryConsumeSlot(hotbar.SelectedIndex, type)) Destroy(obj);
+        else PiecePlaced?.Invoke(hotbar);
     }
 
     private void LateUpdate()
     {
+        if (world && (!streamer || streamer.WorldReady))
+        {
+            if (!chests) chests = world.GetComponent<ChestWorld>() ?? world.gameObject.AddComponent<ChestWorld>();
+            chests.Ready(world.seed, Model(ItemType.Chest));
+        }
         if (furnacePanel && furnacePanel.BlocksBuilding)
         {
             ResetBreak();
@@ -872,11 +949,71 @@ public sealed class GridBuilder : MonoBehaviour
             .GetComponentInParent<PlacedBuildingPiece>();
 
         ItemStack held = hotbar.SelectedStack;
+        bool canMine = held.IsEmpty || !ItemInfo.IsEquippable(held.type);
+
+        if (!piece && canMine && mouse.leftButton.isPressed && world &&
+            hit.collider is TerrainCollider && hit.normal.y > .45f &&
+            !hit.collider.GetComponentInParent<GatherableResource>())
+        {
+            Vector3 point = hit.point;
+            Vector2Int cell = new Vector2Int(Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.z));
+            if (breaking != hit.collider || cell != digCell)
+            {
+                ResetBreak();
+                digCell = cell;
+                world.GetBiomeBlend(point.x, point.z, out float snow, out float plains, out float desert, out float swamp);
+                digMaterial = desert > 0f && desert >= Mathf.Max(snow, plains, swamp) ? ItemType.Sand : ItemType.Dirt;
+            }
+            if (AdvanceBreak(hit.collider, SecondsFor(digMaterial), digMaterial, hit))
+            {
+                WorldPickup.DropNear(digMaterial, point + hit.normal * .1f, .35f, .45f);
+                ResetBreak();
+            }
+            return;
+        }
+
+        if (piece && piece.Kind == ItemType.RespawnAnchor && mouse.rightButton.wasPressedThisFrame &&
+            (Keyboard.current == null || !Keyboard.current.shiftKey.isPressed))
+        {
+            ResetBreak();
+            var anchor = piece.GetComponent<RespawnAnchor>();
+            if (anchor)
+            {
+                anchor.Activate();
+                PlayInteraction();
+            }
+            return;
+        }
+        if (piece && piece.Kind == ItemType.Chest)
+        {
+            var chest = piece.GetComponent<StorageChest>();
+            if (!chest || !chests || !chests.Loaded)
+            {
+                ResetBreak();
+                return;
+            }
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                ResetBreak();
+                if (furnacePanel) furnacePanel.OpenChest(chest, hotbar.Inventory);
+                else Debug.LogError("Assign Furnace Panel on Grid Builder.", this);
+                return;
+            }
+        }
 
         RockDeposit deposit = piece ? null : hit.collider.GetComponentInParent<RockDeposit>();
-        if (deposit && deposit.isActiveAndEnabled && mouse.leftButton.isPressed && held.IsEmpty)
+        if (deposit && deposit.isActiveAndEnabled && mouse.leftButton.isPressed && canMine)
         {
-            if (AdvanceBreak(deposit, deposit.IsSand ? sandSeconds : rockSeconds, deposit.DropType, hit))
+            float seconds = sandSeconds;
+            if (!deposit.IsSand && breaking != deposit)
+            {
+                float width = StoneYield.Measure(deposit.gameObject, hit.collider);
+                int hits = GatherableResource.StoneHits(width);
+                float interval = Mathf.Max(.1f, swingInterval);
+                float impact = Mathf.Clamp(chipDelay, 0f, interval * .9f);
+                seconds = Mathf.Max(rockSeconds, (hits - 1) * interval + impact);
+            }
+            if (AdvanceBreak(deposit, breaking == deposit ? duration : seconds, deposit.DropType, hit))
             {
                 ResetBreak();
                 deposit.Collect(hotbar.Inventory);
@@ -893,12 +1030,6 @@ public sealed class GridBuilder : MonoBehaviour
                 else PromptUI.Show("Check Furnace Panel and Furnace Station");
                 return;
             }
-            if (station && station.HasItems && mouse.leftButton.isPressed)
-            {
-                ResetBreak();
-                if (mouse.leftButton.wasPressedThisFrame) PromptUI.Show("Empty the furnace first");
-                return;
-            }
         }
 
         bool placingDeck = HoldingPiece && ItemInfo.Shape(held.type) == ItemType.WoodFoundation;
@@ -913,13 +1044,35 @@ public sealed class GridBuilder : MonoBehaviour
             DrawTarget(piece, hit);
         }
 
-        if (piece && mouse.leftButton.isPressed &&
-            (held.IsEmpty || HoldingPiece))
+        if (piece && mouse.leftButton.isPressed && canMine)
         {
             if (AdvanceBreak(piece, SecondsFor(piece.Kind), piece.Kind, hit))
             {
                 ItemType broken = piece.Kind;
                 Vector3 point = hit.point + hit.normal * .08f;
+                if (broken == ItemType.Chest && !chests.Remove(piece.GetComponent<StorageChest>()))
+                {
+                    ResetBreak();
+                    return;
+                }
+                if (broken == ItemType.Chest)
+                {
+                    var contents = piece.GetComponent<StorageChest>().Record.items;
+                    foreach (var stack in contents)
+                        if (!stack.IsEmpty) WorldPickup.DropStack(stack.type, point, stack.count, 1.2f);
+                }
+                else if (broken == ItemType.Furnace)
+                {
+                    var device = piece.GetComponent<FurnaceStation>();
+                    if (device)
+                    {
+                        for (int slot = 0; slot < 3; slot++)
+                        {
+                            var stack = device.Slot(slot);
+                            if (!stack.IsEmpty) WorldPickup.DropStack(stack.type, point, stack.count, 1.2f);
+                        }
+                    }
+                }
                 doors.Remove(piece);
                 piece.gameObject.SetActive(false);
                 Destroy(piece.gameObject);
@@ -937,7 +1090,7 @@ public sealed class GridBuilder : MonoBehaviour
         {
             if (mouse.rightButton.wasPressedThisFrame)
             {
-                piece.Toggle(view.transform.position);
+                if (piece.TryToggle(view.transform.position)) PlayInteraction();
             }
 
             return;
@@ -993,6 +1146,7 @@ public sealed class GridBuilder : MonoBehaviour
         if (!valid || !mouse.rightButton.wasPressedThisFrame)
             return;
 
+        if (held.type == ItemType.Chest && (!chests || !chests.Loaded)) return;
         var obj = Instantiate(prefab, p, rotation);
 
         if (placingDeck)
@@ -1017,6 +1171,21 @@ public sealed class GridBuilder : MonoBehaviour
             return;
         }
 
+        if (held.type == ItemType.Chest && !chests.Register(obj))
+        {
+            Destroy(obj);
+            if (!hotbar.Inventory.TryAddItem(ItemType.Chest))
+                WorldPickup.DropNear(ItemType.Chest, p, .4f);
+            return;
+        }
+
+        if (held.type == ItemType.RespawnAnchor)
+        {
+            var anchor = obj.GetComponent<RespawnAnchor>();
+            if (!anchor) anchor = obj.AddComponent<RespawnAnchor>();
+            anchor.Activate();
+        }
+
         if (marker.IsDoor)
         {
             for (int i = doors.Count - 1; i >= 0; i--)
@@ -1033,5 +1202,7 @@ public sealed class GridBuilder : MonoBehaviour
 
             doors.Add(marker);
         }
+
+        PiecePlaced?.Invoke(hotbar);
     }
 }

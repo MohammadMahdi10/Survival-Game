@@ -15,7 +15,7 @@ public class CraftingGrid : MonoBehaviour
     public CraftingRecipe Match { get; private set; }
 
     public ItemStack Output
-        => Match != null && (Match == furnaceRecipe || System.Array.IndexOf(buildingRecipes, Match) >= 0 || manager.IsUnlocked(Match))
+        => Match != null && (Match == anchorRecipe || Match == furnaceRecipe || System.Array.IndexOf(buildingRecipes, Match) >= 0 || manager.IsUnlocked(Match))
             ? new ItemStack(Match.result, Match.resultCount)
             : ItemStack.Empty;
 
@@ -77,6 +77,37 @@ public class CraftingGrid : MonoBehaviour
         return items;
     }
 
+    private static readonly CraftingRecipe anchorRecipe = new CraftingRecipe(
+        ItemType.RespawnAnchor, new[] { "PSP", "PGP", "SSS" },
+        new Dictionary<char, ItemType> { ['P'] = ItemType.WoodBlock, ['G'] = ItemType.GlassBlock, ['S'] = ItemType.PlainsStone });
+
+    private bool MatchesAnchor()
+    {
+        int mask = 0;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            var item = slots[i];
+            if (item.IsEmpty) return false;
+            if (i == 4)
+            {
+                if (item.type != ItemType.GlassBlock) return false;
+            }
+            else if (i == 1 || i >= 6)
+            {
+                mask |= item.type switch
+                {
+                    ItemType.PlainsStone => 1,
+                    ItemType.DesertStone => 2,
+                    ItemType.SwampStone => 4,
+                    ItemType.IceStone => 8,
+                    _ => 0
+                };
+            }
+            else if (ItemInfo.Shape(item.type) != ItemType.WoodBlock) return false;
+        }
+        return mask == 15;
+    }
+
     private static readonly CraftingRecipe furnaceRecipe = new CraftingRecipe(
         ItemType.Furnace, new[] { "SSS", "S S", "SSS" },
         new Dictionary<char, ItemType> { ['S'] = ItemType.PlainsStone });
@@ -92,6 +123,21 @@ public class CraftingGrid : MonoBehaviour
 
     private static readonly CraftingRecipe[] buildingRecipes =
     {
+        Timber(ItemType.PlainsStoneWall, ItemType.PlainsStoneBlock, ItemType.PlainsStoneBlock, 4, "P"),
+        Timber(ItemType.PlainsStoneStairs, ItemType.PlainsStoneBlock, ItemType.PlainsStoneBlock, 4, "P ", " P"),
+        Timber(ItemType.PlainsStoneStairs, ItemType.PlainsStoneBlock, ItemType.PlainsStoneBlock, 4, "P  ", "   ", "  P"),
+        Timber(ItemType.DesertStoneWall, ItemType.DesertStoneBlock, ItemType.DesertStoneBlock, 4, "P"),
+        Timber(ItemType.DesertStoneStairs, ItemType.DesertStoneBlock, ItemType.DesertStoneBlock, 4, "P ", " P"),
+        Timber(ItemType.DesertStoneStairs, ItemType.DesertStoneBlock, ItemType.DesertStoneBlock, 4, "P  ", "   ", "  P"),
+        Timber(ItemType.SwampStoneWall, ItemType.SwampStoneBlock, ItemType.SwampStoneBlock, 4, "P"),
+        Timber(ItemType.SwampStoneStairs, ItemType.SwampStoneBlock, ItemType.SwampStoneBlock, 4, "P ", " P"),
+        Timber(ItemType.SwampStoneStairs, ItemType.SwampStoneBlock, ItemType.SwampStoneBlock, 4, "P  ", "   ", "  P"),
+        Timber(ItemType.IceStoneWall, ItemType.IceStoneBlock, ItemType.IceStoneBlock, 4, "P"),
+        Timber(ItemType.IceStoneStairs, ItemType.IceStoneBlock, ItemType.IceStoneBlock, 4, "P ", " P"),
+        Timber(ItemType.IceStoneStairs, ItemType.IceStoneBlock, ItemType.IceStoneBlock, 4, "P  ", "   ", "  P"),
+        Timber(ItemType.Chest, ItemType.WoodBlock, ItemType.WoodBlock, 1, "PPP", "P P", "PPP"),
+        Timber(ItemType.Chest, ItemType.SprucePlanks, ItemType.SprucePlanks, 1, "PPP", "P P", "PPP"),
+        Timber(ItemType.Chest, ItemType.MangrovePlanks, ItemType.MangrovePlanks, 1, "PPP", "P P", "PPP"),
         new CraftingRecipe(ItemType.SprucePlanks, ItemType.SpruceLog, 2),
         Timber(ItemType.SpruceWall, ItemType.SprucePlanks, ItemType.SpruceLog, 4, "P"),
         Timber(ItemType.SpruceStairs, ItemType.SprucePlanks, ItemType.SpruceLog, 4, "P ", " P"),
@@ -114,6 +160,12 @@ public class CraftingGrid : MonoBehaviour
 
     private void Recalculate()
     {
+        if (MatchesAnchor())
+        {
+            Match = anchorRecipe;
+            Changed?.Invoke();
+            return;
+        }
         Match = null;
         foreach (var recipe in buildingRecipes)
         {

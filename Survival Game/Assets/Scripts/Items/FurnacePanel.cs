@@ -14,6 +14,8 @@ public sealed class FurnacePanel : MonoBehaviour
     [SerializeField] MonoBehaviour[] suspendWhileOpen;
     readonly List<MonoBehaviour> paused = new();
     FurnaceStation station;
+    StorageChest chest;
+    bool chestLayout;
     GridInventory bag;
     GameObject screen;
     RectTransform card;
@@ -26,8 +28,9 @@ public sealed class FurnacePanel : MonoBehaviour
     CursorLockMode oldLock;
     bool oldVisible;
     int closedFrame = -1;
+    public event System.Action InteractionMotion;
     public bool IsOpen => screen && screen.activeSelf;
-    public bool CanPaint => IsOpen && bag && station;
+    public bool CanPaint => IsOpen && bag && (station || chest);
     public bool BlocksBuilding => IsOpen || Time.frameCount == closedFrame;
     static Color Gold => new Color32(255, 187, 93, 255);
     static Color Quiet => new Color32(193, 200, 208, 255);
@@ -43,7 +46,17 @@ public sealed class FurnacePanel : MonoBehaviour
 
     public void Open(FurnaceStation target, GridInventory inventory)
     {
-        if (BlocksBuilding || !target || !inventory || !isActiveAndEnabled) return;
+        OpenPanel(target, null, inventory);
+    }
+
+    public void OpenChest(StorageChest target, GridInventory inventory)
+    {
+        OpenPanel(null, target, inventory);
+    }
+
+    void OpenPanel(FurnaceStation target, StorageChest container, GridInventory inventory)
+    {
+        if (BlocksBuilding || (!target && !container) || !inventory || !isActiveAndEnabled) return;
         if (!movement) movement = GetComponentInParent<PlayerMovement>();
         if (!inventoryToggle) inventoryToggle = FindFirstObjectByType<InventoryToggle>();
         if (!inventoryToggle || !movement || !mouseLook)
@@ -52,10 +65,12 @@ public sealed class FurnacePanel : MonoBehaviour
             return;
         }
         station = target;
+        chest = container;
         bag = inventory;
-        if (!screen || storage == null || storage.Length != bag.SlotCount)
+        if (!screen || chestLayout != (chest != null) || storage == null || storage.Length != bag.SlotCount)
         {
             if (screen) Destroy(screen);
+            chestLayout = chest != null;
             Build();
         }
         oldLock = Cursor.lockState;
@@ -72,11 +87,13 @@ public sealed class FurnacePanel : MonoBehaviour
         screen.SetActive(true);
         RefreshBag();
         Refresh();
+        InteractionMotion?.Invoke();
     }
 
     public void Close()
     {
         if (!IsOpen && !bag && paused.Count == 0) return;
+        bool animate = IsOpen && isActiveAndEnabled;
         SetFuelSweep(false);
         closedFrame = Time.frameCount;
         if (!hand.IsEmpty && bag)
@@ -88,12 +105,15 @@ public sealed class FurnacePanel : MonoBehaviour
         }
         if (screen) screen.SetActive(false);
         if (bag) bag.Changed -= RefreshBag;
+        if (chest) chest.Save();
+        chest = null;
         station = null;
         bag = null;
         foreach (var script in paused) if (script) script.enabled = true;
         paused.Clear();
         Cursor.lockState = oldLock;
         Cursor.visible = oldVisible;
+        if (animate) InteractionMotion?.Invoke();
     }
 
     void OnDisable() => Close();
@@ -104,7 +124,7 @@ public sealed class FurnacePanel : MonoBehaviour
         if (!hand.IsEmpty && Mouse.current != null)
             carried.transform.position = Mouse.current.position.ReadValue();
         var keyboard = Keyboard.current;
-        if (!station || !station.isActiveAndEnabled || !bag ||
+        if ((chestLayout ? !chest || !chest.isActiveAndEnabled : !station || !station.isActiveAndEnabled) || !bag ||
             (keyboard != null && (keyboard.eKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame)))
         {
             Close();
@@ -129,12 +149,12 @@ public sealed class FurnacePanel : MonoBehaviour
         if (Mouse.current != null) carried.transform.position = Mouse.current.position.ReadValue();
     }
 
-    public ItemStack Read(InventorySlotUI slot) => slot.IsStorage ? bag.GetSlot(slot.Index) : station.Slot(slot.Index);
+    public ItemStack Read(InventorySlotUI slot) => slot.IsStorage ? bag.GetSlot(slot.Index) : chest ? chest.Read(slot.Index) : station.Slot(slot.Index);
 
     public int Room(InventorySlotUI slot, ItemType type)
     {
-        if (!IsOpen || !station || !bag || slot.Furnace != this) return 0;
-        if (!slot.IsStorage) return station.Room(slot.Index, type);
+        if (!CanPaint || slot.Furnace != this) return 0;
+        if (!slot.IsStorage) return chest ? chest.Room(slot.Index, type) : station.Room(slot.Index, type);
         var s = bag.GetSlot(slot.Index);
         return !s.IsEmpty && s.type != type ? 0 : ItemInfo.MaxStack(type) - s.count;
     }
@@ -143,12 +163,24 @@ public sealed class FurnacePanel : MonoBehaviour
     {
         if (Room(slot, held.type) <= 0) return;
         if (slot.IsStorage) bag.PlaceHeld(slot.Index, ref held, n);
+        else if (chest) chest.Place(slot.Index, ref held, n);
         else station.PlaceHeld(slot.Index, ref held, n);
     }
 
     public void CursorClick(InventorySlotUI slot, bool right, bool shift)
     {
-        if (!IsOpen || !station || !bag || slot.Furnace != this) return;
+        if (!CanPaint || slot.Furnace != this) return;
+        if (chest)
+        {
+            if (shift)
+            {
+                if (slot.IsStorage) chest.Deposit(bag, slot.Index);
+                else chest.Withdraw(bag, slot.Index);
+            }
+            else SetHand(slot.IsStorage ? bag.Interact(slot.Index, hand, right) : chest.Click(slot.Index, hand, right));
+            Refresh();
+            return;
+        }
         if (shift)
         {
             if (slot.IsStorage)
@@ -167,6 +199,13 @@ public sealed class FurnacePanel : MonoBehaviour
 
     void Refresh()
     {
+        if (chest)
+        {
+            if (shown == chest.Revision) return;
+            shown = chest.Revision;
+            for (int i = 0; i < slots.Length; i++) slots[i].SetStack(chest.Read(i));
+            return;
+        }
         if (!station) return;
         progress.rectTransform.sizeDelta = new Vector2(157 * station.Progress, 6);
         fuel.rectTransform.sizeDelta = new Vector2(157 * station.FuelFraction, 6);
@@ -231,7 +270,7 @@ public sealed class FurnacePanel : MonoBehaviour
 
     void Build()
     {
-        screen = new GameObject("Furnace", typeof(RectTransform), typeof(Canvas),
+        screen = new GameObject(chestLayout ? "Chest" : "Furnace", typeof(RectTransform), typeof(Canvas),
             typeof(CanvasScaler), typeof(GraphicRaycaster));
         var canvas = screen.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -246,23 +285,33 @@ public sealed class FurnacePanel : MonoBehaviour
         shade.anchorMin = Vector2.zero;
         shade.anchorMax = Vector2.one;
         shade.gameObject.AddComponent<Image>().color = new Color(0.02f, .03f, .045f, .76f);
-        card = Rect(shade, "Furnace", 0, 0, 792, h);
+        card = Rect(shade, chestLayout ? "Chest" : "Furnace", 0, 0, 792, h);
         card.anchorMin = card.anchorMax = card.pivot = Vector2.one * .5f;
         card.gameObject.AddComponent<Image>().color = Surface;
 
-        const TextAlignmentOptions right = TextAlignmentOptions.Right;
-        Label("Furnace", 40, 19, 320, 45, 32, Color.white).fontStyle = FontStyles.Bold;
-        Label("Output", 56, 97, 192, 32, 21, Quiet, right);
-        Label("Input", 56, 189, 192, 32, 21, Quiet, right);
-        Label("Fuel", 56, 281, 192, 32, 21, Quiet, right);
-        slots = new InventorySlotUI[3];
-        slots[0] = Cell(false, 0, 84, 354, 71);
-        slots[1] = Cell(false, 1, 74, 359, 168);
-        slots[2] = Cell(false, 2, 74, 359, 260);
-        timer = Label("", 548, 158, 157, 44, 29, Color.white);
-        timer.fontStyle = FontStyles.Bold;
-        progress = Bar(210, Gold);
-        fuel = Bar(294, new Color32(248, 119, 68, 255));
+        if (chestLayout)
+        {
+            Label("Chest", 40, 19, 320, 45, 32, Color.white).fontStyle = FontStyles.Bold;
+            slots = new InventorySlotUI[StorageChest.Size];
+            for (int i = 0; i < slots.Length; i++)
+                slots[i] = Cell(false, i, 72, 40 + i % 9 * 80, 83 + i / 9 * 80);
+        }
+        else
+        {
+            const TextAlignmentOptions right = TextAlignmentOptions.Right;
+            Label("Furnace", 40, 19, 320, 45, 32, Color.white).fontStyle = FontStyles.Bold;
+            Label("Output", 56, 97, 192, 32, 21, Quiet, right);
+            Label("Input", 56, 189, 192, 32, 21, Quiet, right);
+            Label("Fuel", 56, 281, 192, 32, 21, Quiet, right);
+            slots = new InventorySlotUI[3];
+            slots[0] = Cell(false, 0, 84, 354, 71);
+            slots[1] = Cell(false, 1, 74, 359, 168);
+            slots[2] = Cell(false, 2, 74, 359, 260);
+            timer = Label("", 548, 158, 157, 44, 29, Color.white);
+            timer.fontStyle = FontStyles.Bold;
+            progress = Bar(210, Gold);
+            fuel = Bar(294, new Color32(248, 119, 68, 255));
+        }
         Block("Divider", 40, 356, 712, 1, new Color32(78, 85, 91, 255));
         Label("Inventory", 40, 367, 380, 32, 22, Color.white).fontStyle = FontStyles.Bold;
         storage = new InventorySlotUI[bag.SlotCount];
@@ -285,7 +334,7 @@ public sealed class FurnacePanel : MonoBehaviour
     public bool Reclaim(InventorySlotUI cell, ItemType type, int n)
     {
         if (!cell || cell.Furnace != this || !CanPaint) return false;
-        return cell.IsStorage ? bag.TakeAmount(cell.Index, type, n) : station.ReclaimFuel(cell.Index, type, n);
+        return cell.IsStorage ? bag.TakeAmount(cell.Index, type, n) : chest ? chest.Take(cell.Index, type, n) : station.ReclaimFuel(cell.Index, type, n);
     }
 
     public void SetFuelSweep(bool active)

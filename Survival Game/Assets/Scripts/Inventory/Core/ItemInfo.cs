@@ -7,9 +7,17 @@ public static class ItemInfo
     {
         [ItemType.DesertStone] = new Color(0.85f, 0.7f, 0.4f),
         [ItemType.PlainsStoneBlock] = new Color(.50f, .51f, .49f),
+        [ItemType.PlainsStoneWall] = new Color(.50f, .51f, .49f),
+        [ItemType.PlainsStoneStairs] = new Color(.50f, .51f, .49f),
         [ItemType.DesertStoneBlock] = new Color(.74f, .54f, .31f),
+        [ItemType.DesertStoneWall] = new Color(.74f, .54f, .31f),
+        [ItemType.DesertStoneStairs] = new Color(.74f, .54f, .31f),
         [ItemType.SwampStoneBlock] = new Color(.32f, .38f, .27f),
+        [ItemType.SwampStoneWall] = new Color(.32f, .38f, .27f),
+        [ItemType.SwampStoneStairs] = new Color(.32f, .38f, .27f),
         [ItemType.IceStoneBlock] = new Color(.51f, .74f, .84f),
+        [ItemType.IceStoneWall] = new Color(.51f, .74f, .84f),
+        [ItemType.IceStoneStairs] = new Color(.51f, .74f, .84f),
         [ItemType.PlainsStone] = new Color(0.6f, 0.6f, 0.6f),
         [ItemType.WoodBlock] = new Color(.69f, .45f, .26f),
         [ItemType.WoodWall] = new Color(.79f, .56f, .35f),
@@ -20,6 +28,9 @@ public static class ItemInfo
         [ItemType.IceStone] = new Color(.62f, .82f, .94f),
         [ItemType.SwampStone] = new Color(.31f, .39f, .23f),
         [ItemType.Furnace] = new Color(.34f, .30f, .27f),
+        [ItemType.RespawnAnchor] = new Color(.30f, .89f, .86f),
+        [ItemType.Chest] = new Color(.60f, .36f, .16f),
+        [ItemType.Dirt] = new Color(.47f, .31f, .21f),
         [ItemType.Sand] = new Color(.91f, .78f, .49f),
         [ItemType.CookedMutton] = new Color(.52f, .23f, .13f),
         [ItemType.Wood] = new Color(0.55f, 0.35f, 0.2f),
@@ -46,6 +57,18 @@ public static class ItemInfo
         [ItemType.SwampStone] = "Swamp Stone",
         [ItemType.Furnace] = "Furnace",
         [ItemType.Sand] = "Sand",
+        [ItemType.PlainsStoneWall] = "Plains Stone Wall",
+        [ItemType.PlainsStoneStairs] = "Plains Stone Stairs",
+        [ItemType.DesertStoneWall] = "Desert Stone Wall",
+        [ItemType.DesertStoneStairs] = "Desert Stone Stairs",
+        [ItemType.SwampStoneWall] = "Swamp Stone Wall",
+        [ItemType.SwampStoneStairs] = "Swamp Stone Stairs",
+        [ItemType.IceStoneWall] = "Ice Stone Wall",
+        [ItemType.IceStoneStairs] = "Ice Stone Stairs",
+        [ItemType.Dirt] = "Dirt",
+        [ItemType.Chest] = "Chest",
+        [ItemType.RespawnAnchor] = "Respawn Anchor",
+
         [ItemType.CookedMutton] = "Cooked Mutton",
         [ItemType.Wood] = "Log",
         [ItemType.SpruceLog] = "Spruce Log",
@@ -83,6 +106,8 @@ public static class ItemInfo
         ItemType.SpruceStairs or ItemType.MangroveStairs => ItemType.WoodStairs,
         ItemType.SpruceDoor or ItemType.MangroveDoor => ItemType.WoodDoor,
         ItemType.SpruceFoundation or ItemType.MangroveFoundation => ItemType.WoodFoundation,
+        ItemType.PlainsStoneWall or ItemType.DesertStoneWall or ItemType.SwampStoneWall or ItemType.IceStoneWall => ItemType.WoodWall,
+        ItemType.PlainsStoneStairs or ItemType.DesertStoneStairs or ItemType.SwampStoneStairs or ItemType.IceStoneStairs => ItemType.WoodStairs,
         _ => type
     };
 
@@ -96,7 +121,7 @@ public static class ItemInfo
     }
 
     public static bool IsBuildingPiece(ItemType item)
-        => Shape(item) != item || FurnaceStation.IsStone(item) || item == ItemType.Furnace || item == ItemType.WoodFoundation ||
+        => item == ItemType.RespawnAnchor || item == ItemType.Chest || item == ItemType.Dirt || item == ItemType.Sand || Shape(item) != item || FurnaceStation.IsStone(item) || item == ItemType.Furnace || item == ItemType.WoodFoundation ||
            item == ItemType.Wood ||
            item == ItemType.PlainsStoneBlock ||
            item == ItemType.DesertStoneBlock ||
@@ -132,6 +157,10 @@ public static class ItemInfo
             case ItemType.DesertStoneBlock:
             case ItemType.SwampStoneBlock:
             case ItemType.IceStoneBlock: return "Building block";
+            case ItemType.Sand:
+            case ItemType.Dirt: return "Building block";
+            case ItemType.Chest: return "Storage";
+            case ItemType.RespawnAnchor:
             case ItemType.Furnace: return "Station";
             case ItemType.SpecialItem:
             case ItemType.RepairComponent: return "Quest item";
